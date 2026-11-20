@@ -1,0 +1,24 @@
+From: PayPal Security <security@paypa1-secure.com>
+To: victim@example.com
+Reply-To: attacker@evil-harvest.xyz
+Subject: URGENT: Your account has been suspended — verify immediately
+Date: Mon, 01 Jan 2024 03:00:00 +0000
+Message-ID: <phish-001@paypa1-secure.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html>
+<body>
+<p>Dear Customer,</p>
+<p>We have detected <strong>suspicious activity</strong> on your PayPal account.
+Your account has been <b>temporarily suspended</b>.</p>
+<p>You must verify your credentials immediately or your account will be permanently closed
+within 24 hours.</p>
+<p>Please click the link below to restore access and confirm your password and credit card details:</p>
+<a href="http://paypa1-secure.xyz/verify?token=abc123def456">Verify My Account Now</a>
+<p>Failure to act immediately will result in permanent account termination.</p>
+<p>Thank you,<br>
+PayPal Security Team<br>
+support@paypa1-secure.com</p>
+</body>
+</html>

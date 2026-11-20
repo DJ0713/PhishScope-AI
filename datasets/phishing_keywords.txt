@@ -1,0 +1,57 @@
+urgent
+immediately
+suspended
+verify
+confirm
+update
+unusual activity
+limited time
+click here
+login
+password
+account
+security alert
+action required
+act now
+expire
+expires
+expiring
+unauthorized
+unauthorized access
+suspicious activity
+your account
+verify your
+confirm your
+update your
+reset password
+reset your password
+enter your
+provide your
+click the link
+click below
+sign in
+log in
+credentials
+billing information
+payment information
+credit card
+bank account
+social security
+validate
+reactivate
+locked
+blocked
+compromised
+alert
+warning
+attention required
+response required
+final notice
+last chance
+24 hours
+48 hours
+immediately required
+verify identity
+confirm identity
+access restricted
+access suspended

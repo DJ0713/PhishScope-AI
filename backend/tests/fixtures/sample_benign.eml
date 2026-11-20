@@ -1,0 +1,34 @@
+From: Alice Johnson <alice.johnson@acme-corp.com>
+To: Bob Smith <bob.smith@partner.org>
+Cc: carol@acme-corp.com
+Subject: Q3 Budget Review — Action Required
+Date: Thu, 14 Mar 2024 09:15:00 +0000
+Message-ID: <benign-001@acme-corp.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Received-SPF: pass (mx.acme-corp.com: domain of alice.johnson@acme-corp.com
+    designates 203.0.113.42 as permitted sender)
+    receiver=mx.partner.org; client-ip=203.0.113.42
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=acme-corp.com; s=default;
+    h=from:to:subject:date:message-id;
+    bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=;
+    b=base64signaturegoeshere==
+Authentication-Results: mx.partner.org;
+    dmarc=pass (p=reject) header.from=acme-corp.com;
+    dkim=pass header.d=acme-corp.com;
+    spf=pass smtp.mailfrom=alice.johnson@acme-corp.com
+
+Hi Bob,
+
+Please review the attached Q3 budget spreadsheet before our call on Friday.
+You can download the latest version from our internal portal:
+
+    https://portal.acme-corp.com/files/q3-budget-2024.xlsx
+
+Let me know if you have any questions.
+
+Best regards,
+Alice Johnson
+Senior Finance Manager
+ACME Corporation
+alice.johnson@acme-corp.com

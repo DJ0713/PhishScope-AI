@@ -1,0 +1,113 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1. Define backend Pydantic schemas in `app/schemas.py`": [
+      {
+        "executionId": "7451d35f-f9e4-4464-ac9d-5c78fc0faf8b",
+        "chatSessionId": "sess_d865ae11-a268-4600-9d8a-3b7b3628dc45",
+        "timestamp": 1794904866072
+      },
+      {
+        "executionId": "7451d35f-f9e4-4464-ac9d-5c78fc0faf8b",
+        "chatSessionId": "sess_d865ae11-a268-4600-9d8a-3b7b3628dc45",
+        "timestamp": 1794904970296
+      }
+    ],
+    "2. Define shared detection dataclasses in `detection/models.py`": [
+      {
+        "executionId": "d2b8349c-44aa-46f8-9cc1-a0e053169358",
+        "chatSessionId": "sess_593b505f-80d5-41cc-9c94-07466515091e",
+        "timestamp": 1794920885082
+      },
+      {
+        "executionId": "d2b8349c-44aa-46f8-9cc1-a0e053169358",
+        "chatSessionId": "sess_593b505f-80d5-41cc-9c94-07466515091e",
+        "timestamp": 1794920930781
+      }
+    ],
+    "3. Update `frontend/src/types/index.ts` to match backend schemas": [
+      {
+        "executionId": "58d30279-ddb2-48c7-9ba0-56037e624d83",
+        "chatSessionId": "sess_47816477-af94-45f7-8543-3fbaef15500d",
+        "timestamp": 1794921149226
+      },
+      {
+        "executionId": "58d30279-ddb2-48c7-9ba0-56037e624d83",
+        "chatSessionId": "sess_47816477-af94-45f7-8543-3fbaef15500d",
+        "timestamp": 1794921209147
+      }
+    ],
+    "4. Implement `detection/url_extractor.py`": [
+      {
+        "executionId": "ae10b1d9-9208-4e42-a945-695f420b3a36",
+        "chatSessionId": "sess_0d3a87b3-b002-47c3-8e44-701b231ed23c",
+        "timestamp": 1794921276771
+      },
+      {
+        "executionId": "ae10b1d9-9208-4e42-a945-695f420b3a36",
+        "chatSessionId": "sess_0d3a87b3-b002-47c3-8e44-701b231ed23c",
+        "timestamp": 1794921369260
+      }
+    ],
+    "5. Implement `detection/email_parser.py`": [
+      {
+        "executionId": "4311a6f4-25e8-4b13-ae43-ac0f3b93a99b",
+        "chatSessionId": "sess_2d2b2fed-8d16-4a2b-b187-fec6581daf1b",
+        "timestamp": 1794921479360
+      },
+      {
+        "executionId": "4311a6f4-25e8-4b13-ae43-ac0f3b93a99b",
+        "chatSessionId": "sess_2d2b2fed-8d16-4a2b-b187-fec6581daf1b",
+        "timestamp": 1794921628945
+      }
+    ],
+    "6. Implement `detection/header_analyzer.py`": [
+      {
+        "executionId": "802e3817-1c2e-4901-bc64-502761d00628",
+        "chatSessionId": "sess_d548d7be-6c75-4eb3-849b-d9a1abb90c8c",
+        "timestamp": 1794921689996
+      },
+      {
+        "executionId": "802e3817-1c2e-4901-bc64-502761d00628",
+        "chatSessionId": "sess_d548d7be-6c75-4eb3-849b-d9a1abb90c8c",
+        "timestamp": 1794921789556
+      }
+    ],
+    "7. Implement `detection/body_analyzer.py`": [
+      {
+        "executionId": "3c58bf34-481f-47d9-8f60-b55965868fa7",
+        "chatSessionId": "sess_e8887e13-3f7d-44fb-bf0d-04e44b97f193",
+        "timestamp": 1794921836388
+      },
+      {
+        "executionId": "3c58bf34-481f-47d9-8f60-b55965868fa7",
+        "chatSessionId": "sess_e8887e13-3f7d-44fb-bf0d-04e44b97f193",
+        "timestamp": 1794921944236
+      }
+    ],
+    "8. Implement `detection/url_analyzer.py`": [
+      {
+        "executionId": "e09dfe5a-f081-415d-8e32-58974d5ba14b",
+        "chatSessionId": "sess_133034b1-73b7-495f-85f8-a091dae3f66f",
+        "timestamp": 1794922111895
+      },
+      {
+        "executionId": "e09dfe5a-f081-415d-8e32-58974d5ba14b",
+        "chatSessionId": "sess_133034b1-73b7-495f-85f8-a091dae3f66f",
+        "timestamp": 1794922172319
+      }
+    ],
+    "9. Implement `detection/risk_scorer.py`": [
+      {
+        "executionId": "bad1c309-8074-4523-87cd-699a93301919",
+        "chatSessionId": "sess_acca61ad-8c3d-4c6a-a261-101c5581f5df",
+        "timestamp": 1794941182091
+      },
+      {
+        "executionId": "bad1c309-8074-4523-87cd-699a93301919",
+        "chatSessionId": "sess_acca61ad-8c3d-4c6a-a261-101c5581f5df",
+        "timestamp": 1794941251195
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+# PhishScope AI — backend dependencies
+# Exact versions from the active virtual environment.
+# Install into a fresh venv with: pip install -r requirements.txt
+
+# Web framework
+fastapi==0.162.7
+starlette==1.10.0
+uvicorn==0.54.0
+watchfiles==1.3.0
+websockets==17.4
+httptools==0.9.0
+python-multipart==0.0.33
+click==8.5.1
+h11==0.16.0
+
+# Data validation & typing
+pydantic==2.14.3
+pydantic_core==2.50.4
+annotated-types==0.8.0
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+annotated-doc==0.0.6
+
+# Configuration
+python-dotenv==1.2.4
+
+# Data processing
+pandas==3.1.1
+numpy==2.5.4
+narwhals==2.28.0
+python-dateutil==4.0.0
+tzdata==2026.6
+
+# Machine learning (optional — rule-based fallback used for MVP)
+scikit-learn==1.9.1
+scipy==1.18.1
+joblib==1.6.0
+threadpoolctl==3.8.0
+
+# HTTP client (used ONLY via SafeFetchProxy — never called directly from analysis code)
+httpx==0.28.1
+httpcore==1.0.9
+anyio==4.16.0
+certifi==2026.10.23
+idna==3.20
+
+# Observability
+opentelemetry-api==1.45.2
+
+# Utilities
+PyYAML==6.0.3
+cloudpickle==3.1.2
+colorama==0.4.6
+Pygments==2.21.0
+packaging==26.3
+
+# Testing
+pytest==9.2.0
+iniconfig==2.3.1
+pluggy==1.7.0
+
+# Linting / formatting (dev)
+ruff==0.17.5

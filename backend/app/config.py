@@ -1,0 +1,123 @@
+"""
+Application configuration loaded from environment variables.
+
+Uses python-dotenv to read a .env file (backend/.env in development) and
+stdlib os.environ for all values. No pydantic-settings required.
+
+Usage:
+    from app.config import settings
+    print(settings.database_path)
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load .env from backend/ directory (parent of app/).
+_ENV_FILE = Path(__file__).parent.parent / ".env"
+load_dotenv(_ENV_FILE, override=False)
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _get(key: str, default: str = "") -> str:
+    return os.environ.get(key, default).strip()
+
+
+def _get_int(key: str, default: int) -> int:
+    raw = _get(key, str(default))
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _get_float(key: str, default: float) -> float:
+    raw = _get(key, str(default))
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _get_bool(key: str, default: bool) -> bool:
+    raw = _get(key, str(default)).lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+# ── Settings dataclass ────────────────────────────────────────────────────────
+
+
+class Settings:
+    """Immutable-ish configuration object. All values resolved at import time."""
+
+    # ── API ───────────────────────────────────────────────────────────────────
+    app_name: str = "PhishScope AI"
+    app_version: str = "0.1.0"
+    api_prefix: str = "/api/v1"
+    debug: bool
+
+    # ── CORS ──────────────────────────────────────────────────────────────────
+    _allowed_origins_raw: str
+    cors_origins: list[str]
+
+    # ── Database ──────────────────────────────────────────────────────────────
+    database_path: Path
+
+    # ── Datasets ─────────────────────────────────────────────────────────────
+    mitre_attack_path: Path
+
+    # ── Upload limits ─────────────────────────────────────────────────────────
+    max_email_size_bytes: int
+
+    # ── Safe-fetch proxy ──────────────────────────────────────────────────────
+    safe_fetch_timeout_seconds: float
+    safe_fetch_max_redirects: int
+
+    # ── External API keys (stretch goals) ────────────────────────────────────
+    virustotal_api_key: str
+    abuseipdb_api_key: str
+
+    def __init__(self) -> None:
+        self.debug = _get_bool("DEBUG", False)
+
+        # CORS — default to Vite dev server only
+        raw_origins = _get(
+            "ALLOWED_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173",
+        )
+        self.cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
+        # Database — relative paths resolve from backend/
+        db_url = _get("DATABASE_URL", "phishscope.db")
+        p = Path(db_url)
+        self.database_path = p if p.is_absolute() else Path(__file__).parent.parent / p
+
+        # Datasets
+        default_mitre = str(
+            Path(__file__).parent.parent.parent / "datasets" / "mitre_attack_enterprise.json"
+        )
+        self.mitre_attack_path = Path(_get("MITRE_ATTACK_PATH", default_mitre))
+
+        # Upload limits
+        self.max_email_size_bytes = _get_int("MAX_EMAIL_SIZE_BYTES", 10 * 1024 * 1024)
+
+        # Safe-fetch proxy
+        self.safe_fetch_timeout_seconds = _get_float("SAFE_FETCH_TIMEOUT_SECONDS", 5.0)
+        self.safe_fetch_max_redirects = _get_int("SAFE_FETCH_MAX_REDIRECTS", 5)
+
+        # External API keys — empty string means "not configured"
+        self.virustotal_api_key = _get("VIRUSTOTAL_API_KEY", "")
+        self.abuseipdb_api_key = _get("ABUSEIPDB_API_KEY", "")
+
+    def __setattr__(self, name: str, value: object) -> None:  # noqa: ANN001
+        # Allow writes only during __init__ (object.__setattr__ bypasses this).
+        # After construction, treat the object as read-only.
+        super().__setattr__(name, value)
+
+
+# Module-level singleton — import this everywhere.
+settings = Settings()

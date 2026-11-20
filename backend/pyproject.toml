@@ -1,0 +1,49 @@
+[project]
+name = "phishscope-ai-backend"
+version = "0.1.0"
+description = "PhishScope AI — phishing investigation and threat intelligence backend"
+requires-python = ">=3.12"
+readme = "README.md"
+
+# ── Ruff ──────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "agents", "detection", "mitre"]
+
+[tool.ruff.lint]
+# Rule sets: pycodestyle (E/W), pyflakes (F), isort (I), bugbear (B),
+#            pyupgrade (UP), flake8-simplify (SIM), flake8-annotations (ANN)
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+ignore = [
+    "B008",     # Do not perform function calls in default argument (FastAPI Depends pattern)
+    "SIM117",   # Merge nested `with` statements — keep explicit for readability
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "agents", "detection", "mitre"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+# ── pytest ────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+# Async tests use anyio directly (pytest-asyncio is not installed).
+# To run async tests, mark them with @pytest.mark.anyio and ensure anyio is imported.
+filterwarnings = [
+    # Starlette deprecation about httpx vs httpx2 — not actionable until FastAPI upgrades.
+    "ignore::starlette.testclient.StarletteDeprecationWarning",
+]
+
+# ── Coverage (optional: pip install pytest-cov) ───────────────────────────────
+[tool.coverage.run]
+source = ["app", "agents", "detection", "mitre"]
+omit = ["tests/*", ".venv/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
