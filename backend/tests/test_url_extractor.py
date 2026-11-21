@@ -6,7 +6,12 @@ All tests use inline fixtures — no network calls, no file I/O.
 
 from __future__ import annotations
 
-from detection.url_extractor import extract_urls, parse_url
+from detection.url_extractor import (
+    extract_urls,
+    load_homoglyph_map,
+    load_suspicious_tlds,
+    parse_url,
+)
 
 # ---------------------------------------------------------------------------
 # Shared test data
@@ -206,3 +211,97 @@ class TestParseUrl:
         url = "https://\u0430pple.com/reset"
         result = parse_url(url, SAMPLE_TLD_LIST, EMPTY_HOMOGLYPH_MAP)
         assert result.has_homoglyph is False
+
+
+# ---------------------------------------------------------------------------
+# Reference dataset loading & detection integration tests
+# ---------------------------------------------------------------------------
+
+
+class TestReferenceDatasets:
+    def test_load_suspicious_tlds_from_default_file(self) -> None:
+        tlds = load_suspicious_tlds()
+        assert len(tlds) >= 20
+        required_minimum = [
+            "xyz",
+            "tk",
+            "ml",
+            "ga",
+            "cf",
+            "gq",
+            "top",
+            "click",
+            "link",
+            "work",
+            "loan",
+            "men",
+            "win",
+            "download",
+            "stream",
+            "buzz",
+            "racing",
+            "icu",
+            "cam",
+            "country",
+        ]
+        for tld in required_minimum:
+            assert tld in tlds, f"Expected required TLD '{tld}' in loaded set"
+        # Ensure no leading dots
+        for tld in tlds:
+            assert not tld.startswith("."), f"TLD '{tld}' should not have leading dot"
+
+    def test_load_homoglyph_map_from_default_file(self) -> None:
+        homoglyphs = load_homoglyph_map()
+        assert len(homoglyphs) > 0
+
+        # Required Cyrillic examples
+        assert homoglyphs.get("а") == "a"
+        assert homoglyphs.get("о") == "o"
+        assert homoglyphs.get("р") == "p"
+        assert homoglyphs.get("с") == "c"
+        assert homoglyphs.get("е") == "e"
+        assert homoglyphs.get("х") == "x"
+        assert homoglyphs.get("у") == "y"
+        assert homoglyphs.get("і") == "i"
+
+        # Required Greek examples
+        assert homoglyphs.get("α") == "a"
+        assert homoglyphs.get("ο") == "o"
+        assert homoglyphs.get("ν") == "v"
+
+    def test_parse_url_with_loaded_tlds(self) -> None:
+        tlds = load_suspicious_tlds()
+        homoglyphs = load_homoglyph_map()
+
+        res_buzz = parse_url("https://account-verify.buzz/login", tlds, homoglyphs)
+        assert res_buzz.has_high_risk_tld is True
+
+        res_icu = parse_url("https://secure-login.icu/auth", tlds, homoglyphs)
+        assert res_icu.has_high_risk_tld is True
+
+        res_com = parse_url("https://legitimate-service.com/login", tlds, homoglyphs)
+        assert res_com.has_high_risk_tld is False
+
+    def test_parse_url_with_loaded_homoglyphs(self) -> None:
+        tlds = load_suspicious_tlds()
+        homoglyphs = load_homoglyph_map()
+
+        # Cyrillic 'а' (U+0430) spoofing 'apple.com'
+        cyrillic_url = "https://\u0430pple.com/login"
+        res_cyrillic = parse_url(cyrillic_url, tlds, homoglyphs)
+        assert res_cyrillic.has_homoglyph is True
+
+        # Greek 'ο' (U+03BF) spoofing 'google.com'
+        greek_url = "https://g\u03bf\u03bfgle.com/search"
+        res_greek = parse_url(greek_url, tlds, homoglyphs)
+        assert res_greek.has_homoglyph is True
+
+        # Normal clean ASCII domain
+        clean_url = "https://apple.com/login"
+        res_clean = parse_url(clean_url, tlds, homoglyphs)
+        assert res_clean.has_homoglyph is False
+
+    def test_missing_files_handled_gracefully(self, tmp_path) -> None:
+        missing_file = tmp_path / "does_not_exist.txt"
+        assert load_suspicious_tlds(missing_file) == frozenset()
+        assert load_homoglyph_map(missing_file) == {}

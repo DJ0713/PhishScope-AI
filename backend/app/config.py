@@ -69,6 +69,8 @@ class Settings:
 
     # ── Datasets ─────────────────────────────────────────────────────────────
     mitre_attack_path: Path
+    suspicious_tlds_path: Path
+    homoglyph_map_path: Path
 
     # ── Upload limits ─────────────────────────────────────────────────────────
     max_email_size_bytes: int
@@ -76,6 +78,7 @@ class Settings:
     # ── Safe-fetch proxy ──────────────────────────────────────────────────────
     safe_fetch_timeout_seconds: float
     safe_fetch_max_redirects: int
+    approved_ti_hosts: frozenset[str]
 
     # ── External API keys (stretch goals) ────────────────────────────────────
     virustotal_api_key: str
@@ -97,10 +100,15 @@ class Settings:
         self.database_path = p if p.is_absolute() else Path(__file__).parent.parent / p
 
         # Datasets
-        default_mitre = str(
-            Path(__file__).parent.parent.parent / "datasets" / "mitre_attack_enterprise.json"
-        )
+        datasets_dir = Path(__file__).parent.parent.parent / "datasets"
+        default_mitre = str(datasets_dir / "mitre_attack_enterprise.json")
         self.mitre_attack_path = Path(_get("MITRE_ATTACK_PATH", default_mitre))
+
+        default_tlds = str(datasets_dir / "suspicious_tlds.txt")
+        self.suspicious_tlds_path = Path(_get("SUSPICIOUS_TLDS_PATH", default_tlds))
+
+        default_homoglyphs = str(datasets_dir / "homoglyph_map.json")
+        self.homoglyph_map_path = Path(_get("HOMOGLYPH_MAP_PATH", default_homoglyphs))
 
         # Upload limits
         self.max_email_size_bytes = _get_int("MAX_EMAIL_SIZE_BYTES", 10 * 1024 * 1024)
@@ -108,6 +116,10 @@ class Settings:
         # Safe-fetch proxy
         self.safe_fetch_timeout_seconds = _get_float("SAFE_FETCH_TIMEOUT_SECONDS", 5.0)
         self.safe_fetch_max_redirects = _get_int("SAFE_FETCH_MAX_REDIRECTS", 5)
+        raw_approved_hosts = _get("APPROVED_TI_HOSTS", "")
+        self.approved_ti_hosts = frozenset(
+            h.strip().lower() for h in raw_approved_hosts.split(",") if h.strip()
+        )
 
         # External API keys — empty string means "not configured"
         self.virustotal_api_key = _get("VIRUSTOTAL_API_KEY", "")

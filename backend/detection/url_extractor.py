@@ -7,10 +7,57 @@ All functions are pure: no I/O, no network calls, no global state mutation.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from detection.models import ParsedUrl
+
+# ---------------------------------------------------------------------------
+# Default reference data locations
+# ---------------------------------------------------------------------------
+
+_DATASETS_DIR = Path(__file__).parent.parent.parent / "datasets"
+_DEFAULT_TLD_PATH = _DATASETS_DIR / "suspicious_tlds.txt"
+_DEFAULT_HOMOGLYPH_PATH = _DATASETS_DIR / "homoglyph_map.json"
+
+
+def load_suspicious_tlds(path: Path | None = None) -> frozenset[str]:
+    """
+    Load suspicious TLDs from *path*, one per line without leading dot.
+
+    Lines are stripped and lowercased; blank lines and comments starting
+    with '#' are skipped. Returns an empty frozenset if the file is absent.
+    """
+    file_path = path or _DEFAULT_TLD_PATH
+    if not file_path.is_file():
+        return frozenset()
+    tlds: list[str] = []
+    for line in file_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip().lower()
+        if stripped and not stripped.startswith("#"):
+            tlds.append(stripped.lstrip("."))
+    return frozenset(tlds)
+
+
+def load_homoglyph_map(path: Path | None = None) -> dict[str, str]:
+    """
+    Load Unicode confusable character map from JSON file at *path*.
+
+    Returns an empty dict if the file is absent or malformed.
+    """
+    file_path = path or _DEFAULT_HOMOGLYPH_PATH
+    if not file_path.is_file():
+        return {}
+    try:
+        content = json.loads(file_path.read_text(encoding="utf-8"))
+        if isinstance(content, dict):
+            return {str(k): str(v) for k, v in content.items()}
+        return {}
+    except Exception:
+        return {}
+
 
 # ---------------------------------------------------------------------------
 # URL extraction
