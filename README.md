@@ -1,220 +1,658 @@
 # PhishScope AI
 
-[![Backend Tests](https://img.shields.io/badge/backend%20tests-366%20passed-brightgreen)](#running-tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend%20tests-40%20passed-brightgreen)](#running-tests)
-[![Code Style](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![TypeScript](https://img.shields.io/badge/typescript-5.9-blue.svg)](https://www.typescriptlang.org/)
+**Agentic AI-Powered Phishing Investigation & Threat Intelligence Platform**
 
-An evidence-based, agentic phishing investigation and threat intelligence platform. Submit a raw email (`.eml`) or suspicious URL and receive a structured threat triage report with deterministic risk scoring, indicator extraction, and mappings to the [MITRE ATT&CK](https://attack.mitre.org/) Enterprise framework.
+PhishScope AI is an evidence-based phishing investigation platform that analyzes suspicious emails and URLs, extracts indicators of compromise (IOCs), evaluates security signals, calculates explainable risk scores, and maps supported findings to the MITRE ATT&CK Enterprise framework.
 
----
-
-## 1. Problem Being Solved
-
-Security Operations Center (SOC) analysts and security engineers spend hours every day manually inspecting suspicious emails reported by employees:
-- Decoding MIME headers and inspecting DKIM/SPF/DMARC authentication.
-- Extracting obfuscated URLs and checking for homoglyphs or malicious top-level domains.
-- Evaluating social engineering urgency, credential harvesting, or financial lures.
-- Mapping observed adversarial behavior to standardized frameworks like MITRE ATT&CK.
-
-PhishScope AI automates this triage workflow safely, deterministically, and explainably, providing immediate severity verdicts and full evidence attribution without visiting dangerous links or leaking sensitive email data.
+It combines a multi-agent investigation pipeline with deterministic detection and scoring to help security analysts perform phishing triage more efficiently.
 
 ---
 
-## 2. Product Overview & Main Capabilities
+## Table of Contents
 
-- **Multi-Vector Analysis**: Analyzes either raw RFC 5322 email text (up to 10 MB) or standalone suspicious URLs (up to 2,048 characters).
-- **Multi-Agent Pipeline**: Dedicated agents for Evidence Extraction, Threat Intelligence, MITRE ATT&CK mapping, and Incident Reporting.
-- **Explainable Risk Scoring**: Deterministic 0–100 score calculated from weighted signals, categorized into standard risk levels (`low`, `medium`, `high`, `critical`) and clear verdicts (`benign`, `suspicious`, `malicious`, `inconclusive`).
-- **ATT&CK Enterprise Mapping**: Maps detected indicators to MITRE adversary techniques (e.g. `T1566.001`, `T1566.002`, `T1204.001`) backed by technical evidence.
-- **SOC-Ready Dashboard**: Professional dark navy cybersecurity interface featuring radial score gauges, signal breakdown tables, defanged IOC lists, and searchable investigation history.
-- **Strict Isolation & Privacy**: Submitted emails are parsed with null-byte/control-character sanitization; raw email bodies are never persisted in the database.
-
----
-
-## 3. Architecture & Tech Stack
-
-| Tier | Technologies |
-|------|-------------|
-| **Frontend** | React 19, TypeScript 5.9, Vite 8, Tailwind CSS, Recharts, Lucide Icons |
-| **Frontend Testing** | Vitest, React Testing Library, `@testing-library/jest-dom`, jsdom |
-| **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLite (stdlib `sqlite3`) |
-| **Backend Quality** | Pytest, anyio, HTTPX, Ruff (linter & code formatter) |
-| **Threat Intel** | `SafeFetchProxy` (SSRF protections, DNS pinning, private IP rejection) |
-| **Datasets** | MITRE ATT&CK STIX 2.1 JSON, suspicious TLD reference lists, homoglyph map |
-
-For a comprehensive breakdown of the pipeline and data flow, see [Architecture Documentation](docs/architecture.md).
+- [Problem Statement](#-problem-statement)
+- [Key Features](#-key-features)
+- [How It Works](#-how-it-works)
+- [System Architecture](#-system-architecture)
+- [Technology Stack](#-technology-stack)
+- [Project Structure](#-project-structure)
+- [Installation and Setup](#-installation-and-setup)
+- [MITRE ATT&CK Dataset](#-mitre-attck-dataset)
+- [API Reference](#-api-reference)
+- [Risk Assessment](#-risk-assessment)
+- [Security and Privacy](#-security-and-privacy)
+- [Testing and Quality Checks](#-testing-and-quality-checks)
+- [Configuration](#-configuration)
+- [Kiro and Development Tools](#-kiro-and-development-tools)
+- [Limitations and Future Improvements](#-limitations-and-future-improvements)
 
 ---
 
-## 4. Multi-Agent Pipeline
+## 🎯 Problem Statement
 
-The core investigation pipeline runs four specialized agents coordinated by the `Orchestrator`:
+Security Operations Center (SOC) analysts frequently spend considerable time manually investigating suspicious emails and URLs.
 
-1. **EvidenceAnalyst**: Runs pure-function parsers over email headers, body content, and URLs to identify spoofing, authentication failures (SPF/DKIM/DMARC), urgency language, lookalike domains, and IP literals.
-2. **ThreatIntelAgent**: Enriches indicators and verifies external endpoints safely via `SafeFetchProxy` without performing open web crawls.
-3. **MitreMapperAgent**: Evaluates detected signals against the local MITRE ATT&CK Enterprise STIX dataset to assign relevant technique and tactic mappings.
-4. **IncidentReporter**: Computes final risk scores and verdicts, structures extracted IOCs, and generates the final sanitized `InvestigationResult`.
+Common investigation activities include:
 
----
+- Inspecting email headers and authentication indicators such as SPF, DKIM, and DMARC.
+- Extracting suspicious URLs, domains, IP addresses, and email addresses.
+- Identifying lookalike domains, homoglyphs, and suspicious top-level domains.
+- Detecting social-engineering patterns such as urgency and credential requests.
+- Assessing the severity of suspicious activity.
+- Mapping observed evidence to established threat frameworks such as MITRE ATT&CK.
 
-## 5. Security & Privacy Design
+PhishScope AI aims to streamline this investigation process through automated evidence extraction, explainable risk assessment, and structured incident reporting.
 
-- **Safe Handling of Untrusted Input**: Submitted payloads are treated as adversarial. The browser UI renders all IOCs in `<code>` blocks without clickable `<a href>` links.
-- **SSRF Protection (`SafeFetchProxy`)**: Enforces DNS pinning to prevent TOCTOU DNS rebinding, strips IPv6 scope IDs, and blocks all RFC 1918, loopback, multicast, and link-local IP addresses.
-- **Zero Raw Email Storage**: The SQLite database records investigation metadata, verdicts, signals, and IOCs, but **never stores raw email bodies**.
-- **Sanitized Errors**: The API returns generic, sanitized error messages on HTTP 500, preventing internal stack traces or paths from leaking to users.
-
-For complete details, see [Security Architecture](docs/security.md).
+The platform treats submitted content as untrusted and does not automatically open suspicious URLs.
 
 ---
 
-## 6. Installation & Setup
+## 🚀 Key Features
+
+### 1. Email and URL Investigation
+
+- Analyze raw RFC 5322 email content.
+- Investigate standalone suspicious URLs.
+- Extract URLs, domains, IP addresses, and email addresses.
+- Inspect email headers and authentication-related indicators.
+- Apply input-size limits to submitted content.
+
+### 2. Multi-Agent Investigation Pipeline
+
+Specialized agents handle different stages of an investigation:
+
+- Evidence Analyst
+- Threat Intelligence Agent
+- MITRE ATT&CK Mapper
+- Incident Reporter
+
+An orchestrator coordinates the investigation workflow.
+
+### 3. Explainable Risk Assessment
+
+- Deterministic risk scoring from 0 to 100.
+- Weighted security signals.
+- Risk classifications: Low, Medium, High, and Critical.
+- Verdicts: Benign, Suspicious, Malicious, and Inconclusive.
+- Evidence attribution for detected signals.
+
+### 4. MITRE ATT&CK Mapping
+
+Maps supported investigation signals to relevant MITRE ATT&CK Enterprise techniques using a local STIX dataset.
+
+Mappings are only produced when the available evidence supports the association.
+
+### 5. Security Operations Dashboard
+
+The React dashboard provides:
+
+- Email and URL submission.
+- Risk score visualization.
+- Verdict and severity indicators.
+- Security signal breakdowns.
+- IOC presentation.
+- MITRE ATT&CK technique information.
+- Investigation history.
+- Detailed investigation reports.
+
+### 6. Investigation History
+
+- Persist investigation reports in SQLite.
+- Retrieve previous investigations.
+- Browse paginated investigation history.
+- View complete reports using their investigation IDs.
+
+---
+
+## 🔄 How It Works
+
+A submitted email or URL moves through the following investigation pipeline.
+
+1. **Evidence Analyst:** Parses submitted content, extracts indicators, and identifies relevant evidence.
+2. **Threat Intelligence Agent:** Analyzes extracted URLs and indicators, performs structural checks, and can use configured safe external threat-intelligence lookups.
+3. **Detection and Risk Scoring:** Applies specialized detection rules and calculates a deterministic risk score from the collected signals.
+4. **MITRE ATT&CK Mapper:** Maps supported signals to relevant techniques using the local MITRE ATT&CK dataset.
+5. **Incident Reporter:** Generates the structured investigation report, including the verdict, risk level, score, evidence, IOCs, mappings, and recommended actions.
+
+The orchestrator coordinates these components through a shared investigation context.
+
+**Important:** The investigation agents organize and execute analysis tasks. Risk scoring is performed by the deterministic scoring engine rather than being left to an unconstrained language model.
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart TD
+    A[User Submission] --> B[React Frontend]
+    B --> C[FastAPI Backend]
+    C --> D[Investigation Orchestrator]
+
+    D --> E[Evidence Analyst]
+    E --> F[Threat Intelligence Agent]
+    F --> G[Detection Modules]
+
+    G --> H[Risk Scoring Engine]
+    H --> I[MITRE ATT&CK Mapper]
+    I --> J[Incident Reporter]
+
+    J --> K[Investigation Result]
+    K --> L[SQLite Database]
+    K --> M[React Dashboard]
+```
+
+### Architecture Documentation
+
+For a more detailed explanation of the system architecture, agent responsibilities, data flow, and database design, see:
+
+- [Architecture Documentation](docs/architecture.md)
+- [Security Documentation](docs/security.md)
+
+---
+
+## 🛠️ Technology Stack
+
+| Component | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript, Vite |
+| Styling | Tailwind CSS |
+| Visualizations | Recharts |
+| Icons | Lucide React |
+| Backend | Python 3.12, FastAPI |
+| API Validation | Pydantic v2 |
+| Database | SQLite using Python's standard `sqlite3` |
+| Data Processing | Pandas, NumPy |
+| Detection | Python-based detection modules |
+| Threat Intelligence | SafeFetchProxy and configurable approved hosts |
+| Threat Framework | MITRE ATT&CK Enterprise STIX 2.1 |
+| Backend Testing | Pytest, HTTPX |
+| Backend Code Quality | Ruff |
+| Frontend Testing | Vitest, React Testing Library |
+| Frontend Code Quality | ESLint, TypeScript |
+
+---
+
+## 📁 Project Structure
+
+```text
+PhishScope-AI/
+│
+├── .kiro/
+│   ├── steering/
+│   │   ├── product.md
+│   │   ├── tech.md
+│   │   └── standards.md
+│   │
+│   └── specs/
+│       └── phishscope-core/
+│           ├── requirements.md
+│           ├── design.md
+│           ├── tasks.md
+│           └── tasks.meta.json
+│
+├── backend/
+│   ├── app/
+│   │   ├── routes/
+│   │   ├── config.py
+│   │   ├── db.py
+│   │   └── main.py
+│   │
+│   ├── agents/
+│   ├── detection/
+│   ├── mitre/
+│   ├── tests/
+│   ├── .env.example
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── features/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── types/
+│   │   └── test/
+│   │
+│   ├── .env.example
+│   └── package.json
+│
+├── datasets/
+│   ├── README.md
+│   ├── suspicious_tlds.txt
+│   └── homoglyph_map.json
+│
+├── docs/
+│   ├── architecture.md
+│   └── security.md
+│
+├── .gitignore
+└── README.md
+```
+
+The MITRE ATT&CK STIX dataset is downloaded separately and is not included in the repository.
+
+---
+
+## 💻 Installation and Setup
 
 ### Prerequisites
 
-| Tool | Minimum Version |
-|------|-----------------|
-| Python | 3.12+ |
-| Node.js | 20 LTS+ |
-| npm | 10+ |
+| Software | Recommended Version |
+|---|---|
+| Python | 3.12 |
+| Node.js | 22 LTS |
+| npm | 10 or later |
+| Git | Latest stable version |
 
-### 1. Backend Setup
+### 1. Clone the Repository
 
 ```powershell
-cd C:\PhishScope-AI\backend
+git clone https://github.com/DJ0713/PhishScope-AI.git
 
-# Create and activate virtual environment
-python -m venv .venv
+cd PhishScope-AI
+```
+
+### 2. Backend Setup
+
+Navigate to the backend directory:
+
+```powershell
+cd backend
+```
+
+Create a Python virtual environment:
+
+```powershell
+py -3.12 -m venv .venv
+```
+
+Activate it:
+
+```powershell
 .\.venv\Scripts\Activate.ps1
+```
 
-# Install backend dependencies
+Install dependencies:
+
+```powershell
+python -m pip install --upgrade pip
+
 pip install -r requirements.txt
+```
 
-# Create .env configuration
-copy .env.example .env
+Create the environment configuration:
 
-# Start FastAPI server
+```powershell
+Copy-Item .env.example .env
+```
+
+Start the FastAPI server:
+
+```powershell
 uvicorn app.main:app --reload --port 8000
 ```
 
-The backend API will be available at `http://127.0.0.1:8000`.  
-Interactive Swagger documentation (when `DEBUG=true`): `http://127.0.0.1:8000/docs`.
+Backend URL:
 
-### 2. Frontend Setup
+```text
+http://127.0.0.1:8000
+```
+
+API documentation, when debug mode is enabled:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+### 3. Frontend Setup
+
+Open a second terminal and navigate to the frontend directory:
 
 ```powershell
 cd C:\PhishScope-AI\frontend
+```
 
-# Install dependencies
+Install dependencies:
+
+```powershell
 npm install
+```
 
-# Configure environment
-copy .env.example .env.local
+Create the frontend environment configuration:
 
-# Start Vite development server
+```powershell
+Copy-Item .env.example .env.local
+```
+
+Start the development server:
+
+```powershell
 npm run dev
 ```
 
-The dashboard will be available at `http://localhost:5173`.  
-Requests to `/api/*` are automatically proxied by Vite to `http://127.0.0.1:8000`.
+Frontend URL:
 
-### 3. MITRE ATT&CK Dataset
+```text
+http://localhost:5173
+```
 
-The backend loads MITRE ATT&CK Enterprise techniques from a local STIX JSON file.  
-Download instructions are located in [`datasets/README.md`](datasets/README.md). If the dataset file is omitted, the application operates normally with MITRE mapping gracefully disabled.
+The Vite development server proxies API requests to the FastAPI backend at `http://127.0.0.1:8000`.
+
+### 4. Verify Backend Health
+
+Open:
+
+```text
+http://127.0.0.1:8000/health
+```
+
+The backend health endpoint should return a healthy status.
 
 ---
 
-## 7. Running Tests
+## 🧠 MITRE ATT&CK Dataset
 
-### Backend Tests & Linting
+PhishScope AI uses a locally stored MITRE ATT&CK Enterprise STIX 2.1 dataset.
+
+The dataset is used to identify and validate technique information during investigation reporting.
+
+**The dataset is not included in this repository.**
+
+To enable MITRE ATT&CK mapping:
+
+1. Obtain the Enterprise ATT&CK STIX 2.1 dataset from the official MITRE ATT&CK project.
+2. Follow the instructions in [`datasets/README.md`](datasets/README.md).
+3. Place the downloaded file at the configured dataset path.
+4. Restart the backend.
+
+Default expected path:
+
+```text
+datasets/mitre_attack_enterprise.json
+```
+
+If the dataset is unavailable, the backend can start with MITRE mapping gracefully disabled. Other investigation functionality remains available.
+
+Official resource: [MITRE ATT&CK](https://attack.mitre.org/)
+
+---
+
+## 🔌 API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Root endpoint |
+| GET | `/health` | Backend health check |
+| POST | `/api/v1/analyze` | Submit an email or URL for investigation |
+| GET | `/api/v1/history` | Retrieve paginated investigation history |
+| GET | `/api/v1/history/{id}` | Retrieve a specific investigation report |
+
+### Analyze Endpoint
+
+```text
+POST /api/v1/analyze
+```
+
+Accepts an investigation request containing either:
+
+- `raw_email` — raw email content.
+- `url` — a suspicious URL.
+
+Only one input type should be supplied per investigation.
+
+### History Endpoint
+
+```text
+GET /api/v1/history?limit=50&offset=0
+```
+
+Returns paginated investigation history.
+
+### Retrieve Investigation
+
+```text
+GET /api/v1/history/{id}
+```
+
+Returns the complete investigation report for the specified ID.
+
+---
+
+## 📊 Risk Assessment
+
+PhishScope AI uses a deterministic weighted scoring system.
+
+Detected security signals contribute weighted values to an overall risk score.
+
+The final score is capped at 100.
+
+| Risk Score | Risk Level |
+|---|---|
+| 0–24 | Low |
+| 25–49 | Medium |
+| 50–74 | High |
+| 75–100 | Critical |
+
+### Investigation Verdicts
+
+| Verdict | Meaning |
+|---|---|
+| Benign | Available evidence does not indicate significant malicious activity |
+| Suspicious | One or more concerning indicators require further investigation |
+| Malicious | Strong evidence supports a malicious classification |
+| Inconclusive | Available evidence is insufficient for a reliable classification |
+
+The verdict and risk level are separate outputs. A risk score alone should not be treated as definitive proof of malicious activity.
+
+---
+
+## 🔐 Security and Privacy
+
+Security is a core design consideration because phishing investigations involve potentially malicious and untrusted content.
+
+### Input Protection
+
+- Email input is limited to 10 MB.
+- URL input is limited to 2,048 characters.
+- Submitted content is treated as untrusted.
+- Suspicious URLs are not automatically opened by the browser or backend.
+
+### Safe Fetching
+
+The `SafeFetchProxy` is designed to restrict outbound threat-intelligence requests.
+
+Its protections include:
+
+- Approved-host allowlisting.
+- DNS resolution and validation.
+- Rejection of private, loopback, link-local, multicast, and other non-public addresses.
+- Connecting through validated IP addresses while preserving the original hostname for HTTP Host and TLS SNI.
+- Manual redirect handling and validation.
+- HTTPS-only requests.
+- Response-size and content-type restrictions.
+
+These controls reduce SSRF risks but should not be considered a substitute for independent penetration testing and deployment-level security review.
+
+### Data Privacy
+
+- Raw email bodies are not intentionally persisted in the investigation database.
+- Investigation metadata and structured reports are stored in SQLite.
+- IOCs are displayed as text rather than automatically clickable links.
+- Internal exceptions are logged server-side while API responses use sanitized error messages.
+
+For more information, see [docs/security.md](docs/security.md).
+
+---
+
+## 🧪 Testing and Quality Checks
+
+The project includes backend unit and integration tests, frontend component tests, and code-quality checks.
+
+### Backend
+
+Run tests:
 
 ```powershell
-cd C:\PhishScope-AI\backend
+cd backend
 
-# Run complete pytest suite
-.\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
-# Run Ruff linter and format check
+Run Ruff:
+
+```powershell
 .\.venv\Scripts\ruff.exe check .
+```
+
+Check formatting:
+
+```powershell
 .\.venv\Scripts\ruff.exe format --check .
 ```
 
-### Frontend Tests & Linting
+### Frontend
+
+Run tests:
 
 ```powershell
-cd C:\PhishScope-AI\frontend
+cd frontend
 
-# Run component test suites
 npm test
+```
 
-# Run ESLint and TypeScript check
+Run ESLint:
+
+```powershell
 npm run lint
-npx tsc --noEmit
+```
 
-# Verify production build
+Run TypeScript verification:
+
+```powershell
+npx tsc --noEmit
+```
+
+Build the production frontend:
+
+```powershell
 npm run build
 ```
 
+### Reported Verification Results
+
+The following results were reported during the project's final regression checks:
+
+| Check | Result |
+|---|---:|
+| Backend tests | 366 passed |
+| Frontend tests | 40 passed |
+| Ruff linting | Passed |
+| Ruff formatting | Passed |
+| ESLint | 0 errors, 0 warnings |
+| TypeScript verification | Passed |
+| Frontend production build | Passed |
+
 ---
 
-## 8. API Reference
+## ⚙️ Configuration
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/health` | Health check and dataset readiness status. |
-| `POST` | `/api/v1/analyze` | Submit raw email (`raw_email`) or URL (`url`) for investigation. |
-| `GET` | `/api/v1/history` | Retrieve paginated past investigations (`limit`, `offset`). |
-| `GET` | `/api/v1/history/{id}` | Retrieve complete investigation report by UUID. |
-
----
-
-## 9. Configuration Variables
-
-Backend configuration is loaded via `app/config.py` from `.env` or system environment variables:
+Backend configuration is managed through `backend/.env` and environment variables.
 
 | Variable | Default | Purpose |
-|----------|---------|---------|
-| `DEBUG` | `false` | Enables debug mode and Swagger/OpenAPI documentation. |
-| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed CORS origins for the API. |
-| `DATABASE_URL` | `phishscope.db` | Path to the SQLite database file. |
-| `MITRE_ATTACK_PATH` | `../datasets/mitre_attack_enterprise.json` | Path to the MITRE ATT&CK Enterprise STIX JSON file. |
-| `SUSPICIOUS_TLDS_PATH` | `../datasets/suspicious_tlds.txt` | Path to high-risk TLD list. |
-| `HOMOGLYPH_MAP_PATH` | `../datasets/homoglyph_map.json` | Path to unicode homoglyph character mapping. |
-| `MAX_EMAIL_SIZE_BYTES` | `10485760` (10 MB) | Maximum permitted raw email payload size. |
-| `SAFE_FETCH_TIMEOUT_SECONDS` | `5.0` | Timeout for threat intelligence outbound checks. |
-| `SAFE_FETCH_MAX_REDIRECTS` | `5` | Maximum redirect hops for SafeFetchProxy. |
-| `APPROVED_TI_HOSTS` | `""` (empty) | Comma-separated list of permitted outbound TI hosts. |
-| `VIRUSTOTAL_API_KEY` | `""` | Optional VirusTotal API key (stretch goal). |
-| `ABUSEIPDB_API_KEY` | `""` | Optional AbuseIPDB API key (stretch goal). |
+|---|---|---|
+| `DEBUG` | `false` | Enables development/debug features |
+| `ALLOWED_ORIGINS` | Local Vite origins | CORS configuration |
+| `DATABASE_URL` | `phishscope.db` | SQLite database location |
+| `MITRE_ATTACK_PATH` | `../datasets/mitre_attack_enterprise.json` | MITRE dataset location |
+| `SUSPICIOUS_TLDS_PATH` | `../datasets/suspicious_tlds.txt` | Suspicious TLD reference file |
+| `HOMOGLYPH_MAP_PATH` | `../datasets/homoglyph_map.json` | Homoglyph mapping file |
+| `MAX_EMAIL_SIZE_BYTES` | `10485760` | Maximum email input size |
+| `SAFE_FETCH_TIMEOUT_SECONDS` | `5.0` | Safe-fetch timeout |
+| `SAFE_FETCH_MAX_REDIRECTS` | `5` | Maximum allowed redirect hops |
+| `APPROVED_TI_HOSTS` | Empty | Comma-separated approved threat-intelligence hosts |
+
+Refer to `backend/.env.example` for the actual environment configuration template.
+
+Do not commit real credentials, API keys, or environment files.
 
 ---
 
-## 10. Dashboard Screenshots
+## 🧰 Kiro and Development Tools
 
-*Placeholder section: Add production screenshots when deployed.*
+PhishScope AI was developed using a structured, specification-driven workflow.
 
-| View | Description | Preview |
-|------|-------------|---------|
-| **Investigation Submission** | Email (.eml upload/paste) and URL submission mode with client-side validation | *[Screenshot Placeholder: Investigate View]* |
-| **Threat Report** | Radial risk gauge, verdict badge, MITRE ATT&CK technique cards, and signals | *[Screenshot Placeholder: Report View]* |
-| **Investigation History** | SOC-style paginated investigation history table with quick filters and links | *[Screenshot Placeholder: History View]* |
+### Kiro
+
+Kiro was used during the initial development phase for:
+
+- Project conception and requirements gathering.
+- Product, technical, and coding-standard steering documents.
+- Architecture and implementation specifications.
+- Initial project foundation and Tasks 1–9.
+
+The Kiro steering and specification files are preserved in the repository:
+
+```text
+.kiro/
+├── steering/
+└── specs/
+    └── phishscope-core/
+```
+
+### Google Antigravity
+
+Google Antigravity was used to continue implementation from Task 10 through Task 32, including:
+
+- Dataset loading and reference-data integration.
+- Safe-fetch and SSRF protection implementation.
+- Investigation agent development.
+- MITRE ATT&CK integration.
+- SQLite persistence and FastAPI endpoints.
+- React dashboard implementation.
+- Frontend testing and regression validation.
+- Documentation and final project verification.
+
+This project used both tools at different development stages; it was not developed exclusively using Kiro.
 
 ---
 
-## 11. Project History & Tool Contributions
+## ⚠️ Limitations and Future Improvements
 
-PhishScope AI was designed and developed across distinct phases:
+### Current Limitations
 
-- **Kiro**: Used during initial project conception for steering, technical specifications, project structure, coding standards, and Phase 1–2 foundation (Tasks 1 through 9). The foundational steering documents are preserved in [`.kiro/steering/`](.kiro/steering/) and the task specifications in [`.kiro/specs/phishscope-core/`](.kiro/specs/phishscope-core/).
-- **Antigravity**: Used for subsequent implementation from Task 10 onward, including dataset loaders, `SafeFetchProxy` SSRF protections, multi-agent pipeline implementation (Context, Evidence Analyst, Threat Intel, MITRE Mapper, Incident Reporter, Orchestrator), SQLite persistence layer, FastAPI API endpoints, React 19 frontend components, Vitest test suites, and regression validation.
+- **External Threat Intelligence:** Live external enrichment depends on configured and supported providers, approved hosts, and network availability. The platform should not be assumed to have comprehensive live intelligence coverage by default.
+- **MITRE Dataset:** The local Enterprise STIX dataset must be downloaded separately.
+- **Attachment Sandboxing:** The current investigation workflow does not provide dynamic malware sandbox detonation.
+- **Authentication:** The application is designed for local or controlled SOC environments and does not currently provide a complete multi-user authentication and role-based access-control system.
+- **Deployment Security:** Production deployment requires additional security review, infrastructure hardening, and operational monitoring.
+
+### Future Improvements
+
+- Integration with additional threat-intelligence providers.
+- Malware attachment analysis and sandbox integration.
+- STIX/TAXII import and export.
+- SIEM integrations with platforms such as Splunk and Microsoft Sentinel.
+- Authentication and role-based access control.
+- Advanced investigation analytics and historical threat trends.
+- Automated incident report export.
 
 ---
 
-## 12. Current Limitations & Future Improvements
+## 👨‍💻 Author
 
-- **Attachment Sandboxing**: PhishScope AI extracts attachment metadata (filenames, extensions, hashes) but does not execute dynamic sandbox detonations.
-- **External Threat Intel**: External API keys (`VIRUSTOTAL_API_KEY`, `ABUSEIPDB_API_KEY`) are optional; live queries require operator configuration and network connectivity to approved hosts.
-- **Multi-Tenant Authentication**: The current platform is designed for single-tenant local/SOC intranet deployments; it does not include multi-user RBAC or OAuth2 authentication.
-- **Future Enhancements**: Automated YARA rule generation from detected IOCs, export to STIX/TAXII formats, and direct webhook integrations for SIEM platforms (Splunk, Microsoft Sentinel).
+**Dhananjay Ravi**
+
+GitHub: [@DJ0713](https://github.com/DJ0713)
+
+Project Repository: [PhishScope AI](https://github.com/DJ0713/PhishScope-AI)
+
+---
+
+## 📄 License
+
+A license has not yet been specified for this repository. All rights remain with the project author unless a license is added.
+
+---
+
+**PhishScope AI — Turning suspicious signals into explainable security investigations.**
