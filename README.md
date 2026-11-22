@@ -641,7 +641,7 @@ This project used both tools at different development stages; it was not develop
 
 ## 👨‍💻 Author
 
-**Dhananjay Ravi**
+**Dhananjay R**
 
 GitHub: [@DJ0713](https://github.com/DJ0713)
 
