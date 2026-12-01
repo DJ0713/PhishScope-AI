@@ -54,6 +54,11 @@ ALL_DETECTION_SIGNAL_IDS = {
     "high_risk_tld",
     "ip_literal_url",
     "encoded_domain_chars",
+    "brand_impersonation_domain",
+    "credential_path_lure",
+    "dangerous_download_path",
+    "obfuscated_url_path",
+    "suspicious_query_redirect",
     # threat_intel.py
     "external_ti_lookup_failed",
 }
@@ -196,7 +201,8 @@ def test_all_detection_signal_ids_accounted_for():
         "missing_spf",  # Informational email authentication hygiene
         "missing_dkim",  # Informational email authentication hygiene
         "missing_dmarc",  # Informational email authentication hygiene
-        "external_ti_lookup_failed",  # Diagnostic/telemetry failure, not an adversary technique
+        "external_ti_lookup_failed",  # Diagnostic failure, not an adversary technique
+        "obfuscated_url_path",  # Path encoding alone does not prove an adversary technique
     }
 
     for sig_id in ALL_DETECTION_SIGNAL_IDS:
@@ -211,3 +217,111 @@ def test_all_detection_signal_ids_accounted_for():
             # Ensure mapped candidate technique IDs are non-empty strings starting with T
             assert len(SIGNAL_TO_TECHNIQUES[sig_id]) > 0
             assert all(t.startswith("T") for t in SIGNAL_TO_TECHNIQUES[sig_id])
+
+
+# ── Context-dependent URL vs Email MITRE mapping tests ───────────────────────
+
+
+def test_url_only_investigation_suppresses_spearphishing_for_path_signals():
+    """
+    In a URL-only submission (is_email_context=False), standalone URL indicators
+    like credential_path_lure, dangerous_download_path, and suspicious_query_redirect
+    must not map to T1566.002 (Spearphishing Link).
+    """
+    signals = [
+        IndicatorSignal(
+            id="credential_path_lure",
+            label="Credential path",
+            weight=15,
+            evidence="Path /login on untrusted domain",
+        ),
+        IndicatorSignal(
+            id="dangerous_download_path",
+            label="Executable download",
+            weight=20,
+            evidence="Path ends with .exe",
+        ),
+        IndicatorSignal(
+            id="suspicious_query_redirect",
+            label="Redirect param",
+            weight=15,
+            evidence="Redirects to external url",
+        ),
+    ]
+    mappings = map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False)
+    assert mappings == [], (
+        "URL-only context must not map standalone path/redirect signals to T1566.002"
+    )
+
+
+def test_email_context_enables_spearphishing_for_path_signals():
+    """
+    When the investigation originates from an email (is_email_context=True),
+    links with credential paths, executable downloads, or suspicious redirects
+    genuinely represent Spearphishing Link (T1566.002).
+    """
+    signals = [
+        IndicatorSignal(
+            id="credential_path_lure",
+            label="Credential path",
+            weight=15,
+            evidence="Path /login on untrusted domain",
+        ),
+        IndicatorSignal(
+            id="dangerous_download_path",
+            label="Executable download",
+            weight=20,
+            evidence="Path ends with .exe",
+        ),
+        IndicatorSignal(
+            id="suspicious_query_redirect",
+            label="Redirect param",
+            weight=15,
+            evidence="Redirects to external url",
+        ),
+    ]
+    mappings = map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True)
+    assert len(mappings) == 3
+    assert all(m.technique_id == "T1566.002" for m in mappings)
+
+
+def test_brand_impersonation_domain_mapping_in_url_vs_email_contexts():
+    """
+    brand_impersonation_domain always maps to T1036.005 (Masquerading) because the
+    domain itself impersonates the brand. However, T1566.002 (Spearphishing Link)
+    is only mapped when in an email context.
+    """
+    signals = [
+        IndicatorSignal(
+            id="brand_impersonation_domain",
+            label="Brand impersonation",
+            weight=20,
+            evidence="paypal in subdomain of untrusted domain",
+        )
+    ]
+    # URL-only context: maps to T1036.005 only
+    url_mappings = map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False)
+    assert len(url_mappings) == 1
+    assert url_mappings[0].technique_id == "T1036.005"
+
+    # Email context: maps to both T1036.005 and T1566.002
+    email_mappings = map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True)
+    assert len(email_mappings) == 2
+    assert {m.technique_id for m in email_mappings} == {"T1036.005", "T1566.002"}
+
+
+def test_obfuscated_url_path_produces_no_mapping():
+    """
+    obfuscated_url_path is intentionally unmapped because URL path encoding
+    alone does not prove adversary masquerading or phishing.
+    """
+    signals = [
+        IndicatorSignal(
+            id="obfuscated_url_path",
+            label="Obfuscated path",
+            weight=15,
+            evidence="Double URL encoding detected",
+        )
+    ]
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False) == []
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True) == []

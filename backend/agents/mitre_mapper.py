@@ -65,8 +65,13 @@ class MitreMapperAgent(BaseAgent):
             if sig.id not in SIGNAL_TO_TECHNIQUES:
                 logger.warning("No MITRE ATT&CK mapping definition for signal '%s'", sig.id)
 
-        # Generate validated mappings
-        new_mappings = map_signals(context.signals, self.attack_data)
+        # Generate validated mappings, passing whether context has extracted_email
+        is_email_context = context.extracted_email is not None
+        new_mappings = map_signals(
+            context.signals,
+            self.attack_data,
+            is_email_context=is_email_context,
+        )
 
         # Deduplicate with any existing mitre_mappings on context
         existing_keys = {(m.technique_id, m.evidence) for m in context.mitre_mappings}

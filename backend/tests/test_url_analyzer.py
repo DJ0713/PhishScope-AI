@@ -253,6 +253,155 @@ def test_all_flags_produce_all_signals():
     assert expected == set(ids)
 
 
+# ── New Detection Rules: Positive & Negative Tests ──────────────────────────
+
+
+def test_credential_path_lure_positive():
+    parsed = _clean_url(
+        full_host="security-update-notice.org",
+        path="/login/index.php",
+    )
+    signals = analyze_url(parsed)
+    ids = _signal_ids(signals)
+    assert "credential_path_lure" in ids
+    sig = next(s for s in signals if s.id == "credential_path_lure")
+    assert sig.weight == 15
+    assert "credential-harvesting action" in sig.evidence
+
+
+def test_credential_path_lure_negative_authorized_provider():
+    # Legitimate auth providers like github.com should not trigger credential_path_lure
+    parsed = _clean_url(
+        full_host="github.com",
+        path="/login",
+    )
+    ids = _signal_ids(analyze_url(parsed))
+    assert "credential_path_lure" not in ids
+
+
+def test_dangerous_download_path_positive():
+    parsed = _clean_url(
+        full_host="cdn-storage-temp.net",
+        path="/files/invoice_update.exe",
+    )
+    signals = analyze_url(parsed)
+    ids = _signal_ids(signals)
+    assert "dangerous_download_path" in ids
+    sig = next(s for s in signals if s.id == "dangerous_download_path")
+    assert sig.weight == 20
+    assert ".exe" in sig.evidence
+
+
+def test_dangerous_download_path_negative_pdf_and_generic():
+    # Ordinary PDF reports and generic /downloads/ pages should not trigger
+    parsed_pdf = _clean_url(
+        full_host="example.com",
+        path="/downloads/report.pdf",
+    )
+    assert "dangerous_download_path" not in _signal_ids(analyze_url(parsed_pdf))
+
+    parsed_page = _clean_url(
+        full_host="example.com",
+        path="/downloads/software-list",
+    )
+    assert "dangerous_download_path" not in _signal_ids(analyze_url(parsed_page))
+
+
+def test_obfuscated_url_path_positive_double_encoding():
+    parsed = _clean_url(
+        full_host="portal-verify.net",
+        path="/verify/%252e%252e/auth",
+    )
+    signals = analyze_url(parsed)
+    ids = _signal_ids(signals)
+    assert "obfuscated_url_path" in ids
+    sig = next(s for s in signals if s.id == "obfuscated_url_path")
+    assert sig.weight == 15
+    assert "double URL encoding" in sig.evidence
+
+
+def test_obfuscated_url_path_positive_null_byte():
+    parsed = _clean_url(
+        full_host="portal-verify.net",
+        path="/account/%00/login",
+    )
+    signals = analyze_url(parsed)
+    assert "obfuscated_url_path" in _signal_ids(signals)
+
+
+def test_suspicious_query_redirect_positive():
+    parsed = _clean_url(
+        full_host="tracker.net",
+        path="/redirect",
+        query="url=https://malicious-drop.com/login",
+    )
+    signals = analyze_url(parsed)
+    ids = _signal_ids(signals)
+    assert "suspicious_query_redirect" in ids
+    sig = next(s for s in signals if s.id == "suspicious_query_redirect")
+    assert sig.weight == 15
+    assert "https://malicious-drop.com/login" in sig.evidence
+
+
+def test_suspicious_query_redirect_negative_ordinary_params():
+    parsed = _clean_url(
+        full_host="example.com",
+        path="/search",
+        query="q=phishing+investigation&page=2",
+    )
+    assert "suspicious_query_redirect" not in _signal_ids(analyze_url(parsed))
+
+
+def test_brand_impersonation_domain_positive():
+    parsed = _clean_url(
+        full_host="paypal.account-verify.net",
+        path="/home",
+    )
+    signals = analyze_url(parsed)
+    ids = _signal_ids(signals)
+    assert "brand_impersonation_domain" in ids
+    sig = next(s for s in signals if s.id == "brand_impersonation_domain")
+    assert sig.weight == 20
+    assert "paypal" in sig.evidence
+
+
+def test_brand_impersonation_domain_negative_legitimate_subdomain():
+    # login.microsoft.com is a legitimate Microsoft domain
+    parsed = _clean_url(
+        full_host="login.microsoft.com",
+        path="/oauth/authorize",
+    )
+    signals = analyze_url(parsed)
+    assert "brand_impersonation_domain" not in _signal_ids(signals)
+    assert "credential_path_lure" not in _signal_ids(signals)
+
+
+def test_non_phishing_keyword_contexts_negative():
+    # Articles discussing crack or keygen must not trigger phishing signals
+    parsed_crack = _clean_url(
+        full_host="example.com",
+        path="/articles/crack-the-case-study",
+    )
+    assert analyze_url(parsed_crack) == []
+
+    parsed_keygen = _clean_url(
+        full_host="example.com",
+        path="/crypto/keygen-algorithm-explained",
+    )
+    assert analyze_url(parsed_keygen) == []
+
+
+def test_skidrow_reloaded_audit_url_remains_clean():
+    # Audited warez URL must return 0 signals and not be misclassified as phishing
+    parsed = _clean_url(
+        full_host="www.skidrowreloaded.com",
+        path="/forza-horizon-5-premium-edition-v685-421-canek77/",
+        query="",
+    )
+    signals = analyze_url(parsed)
+    assert signals == []
+
+
 # ── Evidence content checks ──────────────────────────────────────────────────
 
 

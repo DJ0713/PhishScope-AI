@@ -110,7 +110,7 @@ class TestThreatIntelAgent:
 
     def test_preserves_existing_context_and_deduplicates(self) -> None:
         agent = ThreatIntelAgent(tld_list=TEST_TLDS, homoglyph_map=TEST_HOMOGLYPHS)
-        url = "https://phish.click/login"
+        url = "https://phish.click/page"
         req = AnalysisRequest(url=url)
 
         # Pre-populate parsed_urls and signals
@@ -119,7 +119,7 @@ class TestThreatIntelAgent:
             scheme="https",
             registrable_domain="phish.click",
             full_host="phish.click",
-            path="/login",
+            path="/page",
             query="",
             has_homoglyph=False,
             has_high_risk_tld=True,
