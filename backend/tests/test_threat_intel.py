@@ -7,6 +7,9 @@ Zero live external network requests are made.
 
 from __future__ import annotations
 
+import socket
+from unittest.mock import patch
+
 import httpx
 
 from agents.context import InvestigationContext
@@ -275,3 +278,312 @@ class TestThreatIntelAgent:
         agent.run(ctx)
 
         assert any(s.id == "high_risk_tld" for s in ctx.signals)
+
+
+class TestGoogleSafeBrowsingV5:
+    """Mocked unit tests for Google Safe Browsing API v5 URL Search integration."""
+
+    _FAKE_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("142.250.190.10", 443))]
+    _GSB_HOSTS = frozenset({"safebrowsing.googleapis.com"})
+    _TEST_KEY = "AIzaSyFakeTestKeyDoNotLeak12345"
+
+    def _run_with_mock(
+        self,
+        raw_urls: list[str],
+        handler,
+        api_key: str = _TEST_KEY,
+    ) -> tuple[InvestigationContext, list[str]]:
+        observed_urls: list[str] = []
+
+        def wrapped_handler(request: httpx.Request) -> httpx.Response:
+            observed_urls.append(str(request.url))
+            return handler(request)
+
+        proxy = SafeFetchProxy(
+            approved_hosts=self._GSB_HOSTS,
+            transport=httpx.MockTransport(wrapped_handler),
+        )
+        agent = ThreatIntelAgent(
+            tld_list=TEST_TLDS,
+            homoglyph_map=TEST_HOMOGLYPHS,
+            safe_fetch_proxy=proxy,
+            approved_ti_hosts=self._GSB_HOSTS,
+            google_safe_browsing_api_key=api_key,
+        )
+        ctx = InvestigationContext(
+            request=AnalysisRequest(url=raw_urls[0]),
+            raw_urls=raw_urls,
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            agent.run(ctx)
+        return ctx, observed_urls
+
+    def test_confirmed_malware_match(self) -> None:
+        target = "https://testsafebrowsing.appspot.com/s/malware.html"
+
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "threats": [{"url": target, "threatTypes": ["MALWARE"]}],
+                    "cacheDuration": "300s",
+                },
+            )
+
+        ctx, observed = self._run_with_mock([target], handler)
+        assert len(observed) == 1
+        assert "/v5/urls:search" in observed[0]
+        matches = [s for s in ctx.signals if s.id == "google_safe_browsing_match"]
+        assert len(matches) == 1
+        assert matches[0].label == "Confirmed Google Safe Browsing threat match"
+        assert matches[0].weight == 50
+        assert "Google Safe Browsing" in matches[0].evidence
+        assert "MALWARE" in matches[0].evidence
+        assert target in matches[0].evidence
+        assert self._TEST_KEY not in matches[0].evidence
+
+    def test_confirmed_social_engineering_match(self) -> None:
+        target = "https://testsafebrowsing.appspot.com/s/phishing.html"
+
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "threats": [{"url": target, "threatTypes": ["SOCIAL_ENGINEERING"]}],
+                },
+            )
+
+        ctx, _ = self._run_with_mock([target], handler)
+        matches = [s for s in ctx.signals if s.id == "google_safe_browsing_match"]
+        assert len(matches) == 1
+        assert matches[0].weight == 50
+        assert "SOCIAL_ENGINEERING" in matches[0].evidence
+
+    def test_empty_threats_response_records_neutral_status(self, caplog) -> None:
+        target = "https://testsafebrowsing.appspot.com/"
+
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"threats": []},
+            )
+
+        with caplog.at_level("INFO"):
+            ctx, _ = self._run_with_mock([target], handler)
+
+        assert not any(s.id == "google_safe_browsing_match" for s in ctx.signals)
+        assert not any(s.id == "external_ti_lookup_failed" for s in ctx.signals)
+        assert "No known threat match returned by Google Safe Browsing" in caplog.text
+        assert "Safe" not in caplog.text.replace("Safe Browsing", "")
+
+    def test_missing_api_key_skips_gracefully(self) -> None:
+        called = False
+
+        def handler(_req: httpx.Request) -> httpx.Response:
+            nonlocal called
+            called = True
+            return httpx.Response(200, json={})
+
+        ctx, _ = self._run_with_mock(["https://example.com"], handler, api_key="")
+        assert called is False
+        assert ctx.signals == []
+
+    def test_http_error_records_failure_signal(self) -> None:
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                500,
+                headers={"Content-Type": "application/json"},
+                json={"error": "Internal Error"},
+            )
+
+        ctx, _ = self._run_with_mock(["https://example.com"], handler)
+        assert not any(s.id == "google_safe_browsing_match" for s in ctx.signals)
+        fails = [s for s in ctx.signals if s.id == "external_ti_lookup_failed"]
+        assert len(fails) == 1
+        assert fails[0].weight == 0
+        assert "HTTP 500" in fails[0].evidence
+
+    def test_timeout_records_sanitized_failure(self, caplog) -> None:
+        def handler(req: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout(f"Timed out requesting {req.url}")
+
+        with caplog.at_level("WARNING"):
+            ctx, _ = self._run_with_mock(["https://example.com"], handler)
+
+        fails = [s for s in ctx.signals if s.id == "external_ti_lookup_failed"]
+        assert len(fails) == 1
+        assert fails[0].weight == 0
+        assert self._TEST_KEY not in fails[0].evidence
+        assert self._TEST_KEY not in caplog.text
+
+    def test_invalid_json_records_failure(self) -> None:
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                text="{not valid json",
+            )
+
+        ctx, _ = self._run_with_mock(["https://example.com"], handler)
+        fails = [s for s in ctx.signals if s.id == "external_ti_lookup_failed"]
+        assert len(fails) == 1
+        assert "invalid JSON" in fails[0].evidence
+
+    def test_invalid_response_structure_records_failure(self) -> None:
+        def handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"threats": "not-a-list"},
+            )
+
+        ctx, _ = self._run_with_mock(["https://example.com"], handler)
+        fails = [s for s in ctx.signals if s.id == "external_ti_lookup_failed"]
+        assert len(fails) == 1
+        assert "invalid response structure" in fails[0].evidence
+
+    def test_more_than_50_urls_batched_correctly(self) -> None:
+        urls = [f"https://example.com/page/{i}" for i in range(55)]
+        batch_sizes: list[int] = []
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            batch_sizes.append(len(req.url.params.get_list("urls")))
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"threats": []},
+            )
+
+        self._run_with_mock(urls, handler)
+        assert batch_sizes == [50, 5]
+
+    def test_url_encoded_api_key_sanitized_in_logs_and_evidence(self, caplog) -> None:
+        special_key = "AIzaSy+Special/Key=123"
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError(f"Connection failed for {req.url}")
+
+        with caplog.at_level("WARNING"):
+            ctx, _ = self._run_with_mock(["https://example.com"], handler, api_key=special_key)
+
+        fails = [s for s in ctx.signals if s.id == "external_ti_lookup_failed"]
+        assert len(fails) == 1
+        assert special_key not in fails[0].evidence
+        assert "AIzaSy%2B" not in fails[0].evidence
+        assert "[REDACTED]" in fails[0].evidence
+        assert special_key not in caplog.text
+        assert "AIzaSy%2B" not in caplog.text
+
+
+class TestMultiProviderThreatIntelAgent:
+    """Integration tests for all four TI providers inside ThreatIntelAgent."""
+
+    _FAKE_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+    def test_all_four_providers_run_and_preserve_matches(self, tmp_path) -> None:
+        target = "https://multi-threat.example/login"
+        feed_file = tmp_path / "openphish.txt"
+        feed_file.write_text(f"{target}\n", encoding="utf-8")
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            host = req.headers.get("host", "")
+            if host == "safebrowsing.googleapis.com":
+                return httpx.Response(
+                    200,
+                    headers={"Content-Type": "application/json"},
+                    json={"threats": [{"url": target, "threatTypes": ["SOCIAL_ENGINEERING"]}]},
+                )
+            if host == "urlhaus-api.abuse.ch":
+                return httpx.Response(
+                    200,
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "query_status": "ok",
+                        "url_status": "online",
+                        "threat": "malware_download",
+                    },
+                )
+            if host == "checkurl.phishtank.com":
+                return httpx.Response(
+                    200,
+                    headers={"Content-Type": "application/json"},
+                    json={"results": {"in_database": True, "valid": "y", "phish_id": "555"}},
+                )
+            return httpx.Response(404, headers={"Content-Type": "application/json"}, json={})
+
+        approved = frozenset(
+            {
+                "safebrowsing.googleapis.com",
+                "urlhaus-api.abuse.ch",
+                "checkurl.phishtank.com",
+            }
+        )
+        proxy = SafeFetchProxy(approved_hosts=approved, transport=httpx.MockTransport(handler))
+        agent = ThreatIntelAgent(
+            tld_list=TEST_TLDS,
+            homoglyph_map=TEST_HOMOGLYPHS,
+            safe_fetch_proxy=proxy,
+            approved_ti_hosts=approved,
+            google_safe_browsing_api_key="gsb-secret",
+            urlhaus_auth_key="uh-secret",
+            phishtank_api_key="pt-secret",
+            openphish_enabled=True,
+            openphish_feed_path=feed_file,
+        )
+        ctx = InvestigationContext(
+            request=AnalysisRequest(url=target),
+            raw_urls=[target, target],  # Duplicate URL
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            agent.run(ctx)
+
+        sig_ids = {s.id for s in ctx.signals}
+        assert {
+            "google_safe_browsing_match",
+            "urlhaus_match",
+            "phishtank_match",
+            "openphish_match",
+        }.issubset(sig_ids)
+        for sig in ctx.signals:
+            assert "gsb-secret" not in sig.evidence
+            assert "uh-secret" not in sig.evidence
+            assert "pt-secret" not in sig.evidence
+
+    def test_one_provider_failing_does_not_block_others(self, tmp_path) -> None:
+        target = "https://phish-only.example/auth"
+        feed_file = tmp_path / "openphish.txt"
+        feed_file.write_text(f"{target}\n", encoding="utf-8")
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            host = req.headers.get("host", "")
+            if host == "urlhaus-api.abuse.ch":
+                return httpx.Response(
+                    500, headers={"Content-Type": "application/json"}, json={"error": "down"}
+                )
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"results": {"in_database": True, "valid": "y", "phish_id": "777"}},
+            )
+
+        approved = frozenset({"urlhaus-api.abuse.ch", "checkurl.phishtank.com"})
+        proxy = SafeFetchProxy(approved_hosts=approved, transport=httpx.MockTransport(handler))
+        agent = ThreatIntelAgent(
+            tld_list=TEST_TLDS,
+            homoglyph_map=TEST_HOMOGLYPHS,
+            safe_fetch_proxy=proxy,
+            approved_ti_hosts=approved,
+            openphish_enabled=True,
+            openphish_feed_path=feed_file,
+        )
+        ctx = InvestigationContext(request=AnalysisRequest(url=target), raw_urls=[target])
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            agent.run(ctx)
+
+        sig_ids = {s.id for s in ctx.signals}
+        assert "external_ti_lookup_failed" in sig_ids
+        assert "phishtank_match" in sig_ids
+        assert "openphish_match" in sig_ids

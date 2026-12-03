@@ -571,8 +571,31 @@ Backend configuration is managed through `backend/.env` and environment variable
 | `SAFE_FETCH_TIMEOUT_SECONDS` | `5.0` | Safe-fetch timeout |
 | `SAFE_FETCH_MAX_REDIRECTS` | `5` | Maximum allowed redirect hops |
 | `APPROVED_TI_HOSTS` | Empty | Comma-separated approved threat-intelligence hosts |
+| `GOOGLE_SAFE_BROWSING_API_KEY` | Empty | Optional Google Safe Browsing API v5 key (non-commercial use only) |
+| `URLHAUS_AUTH_KEY` | Empty | Optional abuse.ch URLhaus Auth-Key |
+| `PHISHTANK_API_KEY` | Empty | Optional PhishTank API key |
+| `OPENPHISH_ENABLED` | `true` | Enable local OpenPhish Community Feed matching (non-commercial use only) |
+| `OPENPHISH_FEED_PATH` | `../datasets/openphish_feed.txt` | Path to local OpenPhish plain-text feed |
 
 Refer to `backend/.env.example` for the actual environment configuration template.
+
+### Multi-Source Threat Intelligence
+
+PhishScope AI supports four independent threat-intelligence providers executed by `ThreatIntelAgent`:
+
+1. **Google Safe Browsing v5** (`GET https://safebrowsing.googleapis.com/v5/urls:search`): Optional API-key-based lookup in batches of up to **50 URLs** via `SafeFetchProxy.get()`.
+2. **URLhaus (abuse.ch)** (`POST https://urlhaus-api.abuse.ch/v1/url/`): Malware URL intelligence using `SafeFetchProxy.post()` with optional `URLHAUS_AUTH_KEY` (`Auth-Key` header).
+3. **PhishTank** (`POST https://checkurl.phishtank.com/checkurl/`): Phishing URL verification using `SafeFetchProxy.post()` with optional `PHISHTANK_API_KEY` (`app_key`).
+4. **OpenPhish Community Feed**: Local plain-text feed (`OPENPHISH_FEED_PATH`) loaded at startup for exact URL matching. No automatic network download is performed.
+
+- **Provider Statuses**:
+  - `matched`: Confirmed threat-intelligence match (`google_safe_browsing_match`, `urlhaus_match`, `phishtank_match`, `openphish_match`, weight `50`).
+  - `no_match`: Provider returned no known threat match — **this does not mean a URL is safe**.
+  - `skipped`: Provider disabled or missing required credentials/host allowlist.
+  - `failed`: HTTP error, timeout, or invalid response (`external_ti_lookup_failed`, weight `0`) — never treated as a clean result.
+  - `unavailable`: Local OpenPhish feed is missing, empty, or unreadable.
+- **Safety & Privacy**: Suspicious submitted URLs are **never** automatically visited or opened. Reputation matches alone do **not** establish MITRE ATT&CK techniques.
+- **Usage Restrictions**: **Google Safe Browsing** and **OpenPhish Community Feed** are intended for **non-commercial use** only; commercial deployments must evaluate **Google Web Risk** and commercial feed licensing separately. All provider tests use mocked responses.
 
 Do not commit real credentials, API keys, or environment files.
 

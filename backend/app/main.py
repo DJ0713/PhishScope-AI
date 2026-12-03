@@ -91,11 +91,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     else:
         homoglyph_map = load_homoglyph_map(settings.homoglyph_map_path)
 
-    # 5. Instantiate SafeFetchProxy if approved hosts are non-empty
+    # 5. Instantiate SafeFetchProxy if approved hosts or TI providers are configured
+    approved_hosts = set(settings.approved_ti_hosts)
+    if settings.google_safe_browsing_api_key:
+        approved_hosts.add("safebrowsing.googleapis.com")
+    if settings.urlhaus_auth_key:
+        approved_hosts.add("urlhaus-api.abuse.ch")
+    if settings.phishtank_api_key:
+        approved_hosts.add("checkurl.phishtank.com")
+
     safe_fetch_proxy: SafeFetchProxy | None = None
-    if settings.approved_ti_hosts:
+    if approved_hosts:
         safe_fetch_proxy = SafeFetchProxy(
-            approved_hosts=settings.approved_ti_hosts,
+            approved_hosts=frozenset(approved_hosts),
             timeout_seconds=settings.safe_fetch_timeout_seconds,
             max_redirects=settings.safe_fetch_max_redirects,
         )
@@ -106,6 +114,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         tld_list=tld_list,
         homoglyph_map=homoglyph_map,
         safe_fetch_proxy=safe_fetch_proxy,
+        google_safe_browsing_api_key=settings.google_safe_browsing_api_key,
+        urlhaus_auth_key=settings.urlhaus_auth_key,
+        phishtank_api_key=settings.phishtank_api_key,
+        openphish_enabled=settings.openphish_enabled,
+        openphish_feed_path=settings.openphish_feed_path,
     )
 
     # Store on app.state

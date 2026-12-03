@@ -401,3 +401,172 @@ class TestTimeoutsAndNetworkErrors:
         with patch("socket.getaddrinfo", return_value=_mock_dns_ip("93.184.216.34")):
             with pytest.raises(SafeFetchError, match="Network error fetching"):
                 proxy.get("https://api.threatintel.example.com/refused")
+
+
+class TestPostSupport:
+    """Tests for SafeFetchProxy.post() security controls and payload handling."""
+
+    _APPROVED_HOST = "api.threatintel.example.com"
+    _FAKE_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+    def test_successful_form_encoded_post(self):
+        captured: dict[str, object] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["method"] = request.method
+            captured["body"] = request.content.decode("utf-8")
+            captured["host"] = request.headers.get("Host")
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"query_status": "ok"},
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            resp = proxy.post(
+                f"https://{self._APPROVED_HOST}/v1/url/",
+                data={"url": "https://evil.example/payload.exe"},
+            )
+
+        assert resp.status_code == 200
+        assert captured["method"] == "POST"
+        assert "url=https%3A%2F%2Fevil.example%2Fpayload.exe" in str(captured["body"])
+        assert captured["host"] == self._APPROVED_HOST
+
+    def test_successful_json_post(self):
+        captured: dict[str, object] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["method"] = request.method
+            captured["body"] = request.content.decode("utf-8")
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"status": "ok"},
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            resp = proxy.post(
+                f"https://{self._APPROVED_HOST}/v1/check",
+                json={"url": "https://evil.example"},
+            )
+
+        assert resp.status_code == 200
+        assert captured["method"] == "POST"
+        assert '"url":"https://evil.example"' in str(captured["body"])
+
+    def test_post_unapproved_hostname_rejected(self):
+        proxy = SafeFetchProxy(approved_hosts={self._APPROVED_HOST})
+        with pytest.raises(SafeFetchError, match="not in approved hosts"):
+            proxy.post("https://unapproved.example.com/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_http_scheme_rejected(self):
+        proxy = SafeFetchProxy(approved_hosts={self._APPROVED_HOST})
+        with pytest.raises(SafeFetchError, match="only permits 'https'"):
+            proxy.post(f"http://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_private_and_loopback_ip_rejected(self):
+        proxy = SafeFetchProxy(approved_hosts={self._APPROVED_HOST})
+        for ip in ("127.0.0.1", "10.0.0.1", "192.168.1.1"):
+            fake_dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+            with patch("socket.getaddrinfo", return_value=fake_dns):
+                with pytest.raises(SafeFetchError):
+                    proxy.post(
+                        f"https://{self._APPROVED_HOST}/v1/url/",
+                        data={"url": "https://a.com"},
+                    )
+
+    def test_post_dns_rebinding_protection(self):
+        seen_urls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_urls.append(str(request.url))
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                json={"ok": True},
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+        assert seen_urls[0].startswith("https://93.184.216.34/")
+
+    def test_post_redirect_rejected(self):
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                302,
+                headers={"Location": f"https://{self._APPROVED_HOST}/other"},
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            with pytest.raises(SafeFetchError, match="Redirects are not permitted for POST"):
+                proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_response_size_limit(self):
+        oversized = b"x" * (5 * 1024 * 1024 + 10)
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/json"},
+                content=oversized,
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            with pytest.raises(SafeFetchError, match="exceeded size limit"):
+                proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_invalid_content_type_rejected(self):
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html"},
+                text="<html>error</html>",
+            )
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            with pytest.raises(SafeFetchError, match="Disallowed Content-Type"):
+                proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_timeout_raises_safefetcherror(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("Timed out", request=request)
+
+        proxy = SafeFetchProxy(
+            approved_hosts={self._APPROVED_HOST},
+            transport=httpx.MockTransport(handler),
+        )
+        with patch("socket.getaddrinfo", return_value=self._FAKE_DNS):
+            with pytest.raises(SafeFetchError, match="timed out"):
+                proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data={"url": "https://a.com"})
+
+    def test_post_request_body_size_limit(self):
+        proxy = SafeFetchProxy(approved_hosts={self._APPROVED_HOST})
+        oversized_body = "a" * (1 * 1024 * 1024 + 1)
+        with pytest.raises(SafeFetchError, match="Request body exceeded size limit"):
+            proxy.post(f"https://{self._APPROVED_HOST}/v1/url/", data=oversized_body)

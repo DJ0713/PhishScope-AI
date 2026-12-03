@@ -61,6 +61,10 @@ ALL_DETECTION_SIGNAL_IDS = {
     "suspicious_query_redirect",
     # threat_intel.py
     "external_ti_lookup_failed",
+    "google_safe_browsing_match",
+    "urlhaus_match",
+    "phishtank_match",
+    "openphish_match",
 }
 
 
@@ -203,6 +207,10 @@ def test_all_detection_signal_ids_accounted_for():
         "missing_dmarc",  # Informational email authentication hygiene
         "external_ti_lookup_failed",  # Diagnostic failure, not an adversary technique
         "obfuscated_url_path",  # Path encoding alone does not prove an adversary technique
+        "google_safe_browsing_match",  # Reputation match alone does not prove a technique
+        "urlhaus_match",  # Reputation match alone does not prove a technique
+        "phishtank_match",  # Reputation match alone does not prove a technique
+        "openphish_match",  # Reputation match alone does not prove a technique
     }
 
     for sig_id in ALL_DETECTION_SIGNAL_IDS:
@@ -322,6 +330,55 @@ def test_obfuscated_url_path_produces_no_mapping():
             weight=15,
             evidence="Double URL encoding detected",
         )
+    ]
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False) == []
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True) == []
+
+
+def test_google_safe_browsing_match_produces_no_speculative_mapping():
+    """
+    A Google Safe Browsing URL reputation match alone must not generate
+    speculative MITRE ATT&CK techniques in either URL-only or email contexts.
+    """
+    signals = [
+        IndicatorSignal(
+            id="google_safe_browsing_match",
+            label="Confirmed Google Safe Browsing threat match",
+            weight=50,
+            evidence=(
+                "Google Safe Browsing matched URL 'https://evil.example' "
+                "for threat categories: MALWARE"
+            ),
+        )
+    ]
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False) == []
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True) == []
+
+
+def test_external_ti_lookup_failed_produces_no_mapping():
+    """Provider lookup failures must never generate MITRE ATT&CK techniques."""
+    signals = [
+        IndicatorSignal(
+            id="external_ti_lookup_failed",
+            label="External threat intelligence lookup failed",
+            weight=0,
+            evidence="Google Safe Browsing lookup failed with HTTP 500",
+        )
+    ]
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False) == []
+    assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True) == []
+
+
+def test_multi_provider_ti_matches_produce_no_speculative_mapping():
+    """URLhaus, PhishTank, and OpenPhish reputation matches alone emit no ATT&CK techniques."""
+    signals = [
+        IndicatorSignal(id="urlhaus_match", label="URLhaus", weight=50, evidence="URLhaus match"),
+        IndicatorSignal(
+            id="phishtank_match", label="PhishTank", weight=50, evidence="PhishTank match"
+        ),
+        IndicatorSignal(
+            id="openphish_match", label="OpenPhish", weight=50, evidence="OpenPhish match"
+        ),
     ]
     assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=False) == []
     assert map_signals(signals, SAMPLE_ATTACK_INDEX, is_email_context=True) == []

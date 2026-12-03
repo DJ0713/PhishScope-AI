@@ -81,6 +81,11 @@ class Settings:
     approved_ti_hosts: frozenset[str]
 
     # ── External API keys (stretch goals) ────────────────────────────────────
+    google_safe_browsing_api_key: str
+    urlhaus_auth_key: str
+    phishtank_api_key: str
+    openphish_enabled: bool
+    openphish_feed_path: Path
     virustotal_api_key: str
     abuseipdb_api_key: str
 
@@ -121,7 +126,21 @@ class Settings:
             h.strip().lower() for h in raw_approved_hosts.split(",") if h.strip()
         )
 
-        # External API keys — empty string means "not configured"
+        # External API keys & feeds — empty string means "not configured"
+        self.google_safe_browsing_api_key = _get("GOOGLE_SAFE_BROWSING_API_KEY", "")
+        self.urlhaus_auth_key = _get("URLHAUS_AUTH_KEY", "")
+        self.phishtank_api_key = _get("PHISHTANK_API_KEY", "")
+        self.openphish_enabled = _get_bool("OPENPHISH_ENABLED", True)
+
+        default_openphish = str(datasets_dir / "openphish_feed.txt")
+        raw_openphish = _get("OPENPHISH_FEED_PATH", default_openphish)
+        p_openphish = Path(raw_openphish)
+        self.openphish_feed_path = (
+            p_openphish
+            if p_openphish.is_absolute()
+            else (Path(__file__).parent.parent / p_openphish).resolve()
+        )
+
         self.virustotal_api_key = _get("VIRUSTOTAL_API_KEY", "")
         self.abuseipdb_api_key = _get("ABUSEIPDB_API_KEY", "")
 

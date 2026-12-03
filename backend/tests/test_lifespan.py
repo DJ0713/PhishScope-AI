@@ -62,6 +62,7 @@ def test_lifespan_safe_fetch_proxy_none_when_no_approved_hosts(tmp_path: Path):
     with (
         patch.object(settings, "database_path", temp_db),
         patch.object(settings, "approved_ti_hosts", frozenset()),
+        patch.object(settings, "openphish_enabled", False),
     ):
         app = create_app()
         with TestClient(app):
@@ -77,6 +78,7 @@ def test_lifespan_safe_fetch_proxy_instantiated_when_approved_hosts_configured(t
     with (
         patch.object(settings, "database_path", temp_db),
         patch.object(settings, "approved_ti_hosts", hosts),
+        patch.object(settings, "openphish_enabled", False),
     ):
         app = create_app()
         with TestClient(app):
@@ -148,3 +150,110 @@ def test_lifespan_loads_real_or_synthetic_datasets(tmp_path: Path):
             assert app.state.orchestrator._attack_data == app.state.attack_data
             assert app.state.orchestrator._tld_list == app.state.tld_list
             assert app.state.orchestrator._homoglyph_map == app.state.homoglyph_map
+
+
+def test_lifespan_initializes_gsb_when_api_key_configured(tmp_path: Path):
+    """When GOOGLE_SAFE_BROWSING_API_KEY is set, safebrowsing.googleapis.com is approved."""
+    temp_db = tmp_path / "gsb_enabled.db"
+    fake_key = "AIzaSyTestIntegrationKey999"
+
+    with (
+        patch.object(settings, "database_path", temp_db),
+        patch.object(settings, "google_safe_browsing_api_key", fake_key),
+        patch.object(settings, "approved_ti_hosts", frozenset({"api.ti-provider.org"})),
+    ):
+        app = create_app()
+        with TestClient(app) as client:
+            proxy = app.state.safe_fetch_proxy
+            assert proxy is not None
+            assert "safebrowsing.googleapis.com" in proxy.approved_hosts
+            assert "api.ti-provider.org" in proxy.approved_hosts
+            assert app.state.orchestrator._google_safe_browsing_api_key == fake_key
+
+            health_resp = client.get("/health")
+            assert health_resp.status_code == 200
+            assert fake_key not in health_resp.text
+
+
+def test_lifespan_disables_gsb_when_api_key_absent(tmp_path: Path):
+    """When GOOGLE_SAFE_BROWSING_API_KEY is empty, GSB host is not added."""
+    temp_db = tmp_path / "gsb_disabled.db"
+
+    with (
+        patch.object(settings, "database_path", temp_db),
+        patch.object(settings, "google_safe_browsing_api_key", ""),
+        patch.object(settings, "approved_ti_hosts", frozenset()),
+        patch.object(settings, "openphish_enabled", False),
+    ):
+        app = create_app()
+        with TestClient(app) as client:
+            assert app.state.safe_fetch_proxy is None
+            assert app.state.orchestrator._google_safe_browsing_api_key == ""
+            assert client.get("/health").status_code == 200
+
+
+def test_settings_multi_source_ti_defaults_and_overrides(monkeypatch):
+    """Verify defaults, boolean parsing, and path resolution for multi-source TI settings."""
+    from app.config import Settings
+
+    for key in (
+        "GOOGLE_SAFE_BROWSING_API_KEY",
+        "URLHAUS_AUTH_KEY",
+        "PHISHTANK_API_KEY",
+        "OPENPHISH_ENABLED",
+        "OPENPHISH_FEED_PATH",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    default_settings = Settings()
+    assert default_settings.google_safe_browsing_api_key == ""
+    assert default_settings.urlhaus_auth_key == ""
+    assert default_settings.phishtank_api_key == ""
+    assert default_settings.openphish_enabled is True
+    assert default_settings.openphish_feed_path.is_absolute()
+    assert default_settings.openphish_feed_path.name == "openphish_feed.txt"
+
+    monkeypatch.setenv("GOOGLE_SAFE_BROWSING_API_KEY", "gsb-key")
+    monkeypatch.setenv("URLHAUS_AUTH_KEY", "urlhaus-key")
+    monkeypatch.setenv("PHISHTANK_API_KEY", "phishtank-key")
+    monkeypatch.setenv("OPENPHISH_ENABLED", "false")
+    monkeypatch.setenv("OPENPHISH_FEED_PATH", "custom/feed.txt")
+
+    custom_settings = Settings()
+    assert custom_settings.google_safe_browsing_api_key == "gsb-key"
+    assert custom_settings.urlhaus_auth_key == "urlhaus-key"
+    assert custom_settings.phishtank_api_key == "phishtank-key"
+    assert custom_settings.openphish_enabled is False
+    assert custom_settings.openphish_feed_path.is_absolute()
+    assert custom_settings.openphish_feed_path.parts[-2:] == ("custom", "feed.txt")
+
+
+def test_lifespan_wires_all_multi_source_providers(tmp_path: Path):
+    """All configured TI providers are wired into SafeFetchProxy and Orchestrator."""
+    temp_db = tmp_path / "multi_ti.db"
+    missing_feed = tmp_path / "missing_openphish.txt"
+
+    with (
+        patch.object(settings, "database_path", temp_db),
+        patch.object(settings, "google_safe_browsing_api_key", "gsb-k"),
+        patch.object(settings, "urlhaus_auth_key", "uh-k"),
+        patch.object(settings, "phishtank_api_key", "pt-k"),
+        patch.object(settings, "openphish_enabled", True),
+        patch.object(settings, "openphish_feed_path", missing_feed),
+    ):
+        app = create_app()
+        with TestClient(app):
+            proxy = app.state.safe_fetch_proxy
+            assert proxy is not None
+            assert {
+                "safebrowsing.googleapis.com",
+                "urlhaus-api.abuse.ch",
+                "checkurl.phishtank.com",
+            }.issubset(proxy.approved_hosts)
+            assert "openphish.com" not in proxy.approved_hosts
+            orch = app.state.orchestrator
+            assert orch._google_safe_browsing_api_key == "gsb-k"
+            assert orch._urlhaus_auth_key == "uh-k"
+            assert orch._phishtank_api_key == "pt-k"
+            assert orch._openphish_enabled is True
+            assert orch._openphish_feed == frozenset()

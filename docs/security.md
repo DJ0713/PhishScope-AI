@@ -30,8 +30,14 @@ PhishScope AI is deliberately designed **never** to execute open web crawls or a
 ### Backend SafeFetchProxy
 When the threat intelligence agent evaluates an external target:
 1. **Pre-flight Host Allowlisting**:
-   - Outbound connections are restricted to hosts explicitly configured in `APPROVED_TI_HOSTS`.
-   - By default, `APPROVED_TI_HOSTS` is empty, preventing arbitrary outbound requests.
+   - Outbound connections are restricted to hosts explicitly configured in `APPROVED_TI_HOSTS` (plus `safebrowsing.googleapis.com`, `urlhaus-api.abuse.ch`, and `checkurl.phishtank.com` only when their respective providers are configured).
+   - OpenPhish operates strictly on a local feed file (`OPENPHISH_FEED_PATH`) and performs no outbound network requests.
+   - Submitted suspicious URLs are **never** visited, opened, or resolved; only exact URL strings are sent as query/form parameters to approved TI endpoints.
+   - `SafeFetchProxy.post()` enforces a 1 MB request-body cap and rejects all redirects.
+2. **API Key Protection & Sanitization**:
+   - Provider credentials (`GOOGLE_SAFE_BROWSING_API_KEY`, `URLHAUS_AUTH_KEY`, `PHISHTANK_API_KEY`) are stored exclusively on the backend and never exposed to the frontend, `/health`, or `InvestigationResult` payloads.
+   - All exception messages and logs pass through `sanitize_secret()` / `_sanitize_key()`, redacting both raw and URL-encoded forms of any secret with `[REDACTED]`.
+   - Provider failures emit `external_ti_lookup_failed` (`weight=0`) so errors never silently become clean verdicts. Reputation matches alone do not establish MITRE ATT&CK techniques.
 2. **DNS Pinning**:
    - The domain is resolved before connection; the exact resolved IP address is pinned to avoid DNS rebinding (TOCTOU) attacks.
 3. **SSRF Blocking**:

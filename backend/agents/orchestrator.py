@@ -12,12 +12,14 @@ Coordinates the complete analysis workflow in the exact sequence specified by th
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agents.context import InvestigationContext
 from agents.evidence_analyst import EvidenceAnalyst
 from agents.incident_reporter import IncidentReporter
 from agents.mitre_mapper import MitreMapperAgent
+from agents.providers import load_openphish_feed
 from agents.threat_intel import ThreatIntelAgent
 from app.schemas import AnalysisRequest, InvestigationResult
 from detection import body_analyzer, header_analyzer, risk_scorer, url_analyzer
@@ -47,6 +49,12 @@ class Orchestrator:
         tld_list: frozenset[str],
         homoglyph_map: dict[str, str],
         safe_fetch_proxy: SafeFetchProxy | None = None,
+        google_safe_browsing_api_key: str = "",
+        urlhaus_auth_key: str = "",
+        phishtank_api_key: str = "",
+        openphish_enabled: bool = True,
+        openphish_feed_path: Path | None = None,
+        openphish_feed: frozenset[str] | None = None,
     ) -> None:
         """
         Initialize Orchestrator with injected reference data and dependencies.
@@ -56,6 +64,12 @@ class Orchestrator:
             tld_list: Set of high-risk suspicious TLD strings.
             homoglyph_map: Mapping of Unicode confusable characters to ASCII.
             safe_fetch_proxy: Optional configured SafeFetchProxy instance.
+            google_safe_browsing_api_key: Optional Google Safe Browsing v5 API key.
+            urlhaus_auth_key: Optional URLhaus Auth-Key.
+            phishtank_api_key: Optional PhishTank API key.
+            openphish_enabled: Whether OpenPhish local feed lookup is enabled.
+            openphish_feed_path: Optional path to local OpenPhish feed file.
+            openphish_feed: Optional pre-loaded OpenPhish URL frozenset.
         """
         self._attack_data: dict[str, dict[str, Any]] = (
             attack_data if attack_data is not None else {}
@@ -63,6 +77,17 @@ class Orchestrator:
         self._tld_list: frozenset[str] = frozenset(tld_list)
         self._homoglyph_map: dict[str, str] = dict(homoglyph_map)
         self._safe_fetch_proxy: SafeFetchProxy | None = safe_fetch_proxy
+        self._google_safe_browsing_api_key: str = google_safe_browsing_api_key.strip()
+        self._urlhaus_auth_key: str = urlhaus_auth_key.strip()
+        self._phishtank_api_key: str = phishtank_api_key.strip()
+        self._openphish_enabled: bool = openphish_enabled
+        self._openphish_feed_path: Path | None = openphish_feed_path
+        if openphish_feed is not None:
+            self._openphish_feed: frozenset[str] | None = openphish_feed
+        elif openphish_enabled and openphish_feed_path is not None:
+            self._openphish_feed = load_openphish_feed(openphish_feed_path)
+        else:
+            self._openphish_feed = None
 
     def run(self, request: AnalysisRequest) -> InvestigationResult:
         """
@@ -93,6 +118,12 @@ class Orchestrator:
                 self._tld_list,
                 self._homoglyph_map,
                 self._safe_fetch_proxy,
+                google_safe_browsing_api_key=self._google_safe_browsing_api_key,
+                urlhaus_auth_key=self._urlhaus_auth_key,
+                phishtank_api_key=self._phishtank_api_key,
+                openphish_enabled=self._openphish_enabled,
+                openphish_feed_path=self._openphish_feed_path,
+                openphish_feed=self._openphish_feed,
             ).run(ctx)
 
             # Step 3 — Remaining detection + risk scoring (deterministic service, not an agent)

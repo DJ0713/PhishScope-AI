@@ -15,9 +15,11 @@ Enforces strict security controls before any network connection is attempted:
 from __future__ import annotations
 
 import ipaddress
+import json as json_module
 import socket
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlparse
+from typing import Any
+from urllib.parse import urlencode, urljoin, urlparse
 
 import httpx
 
@@ -77,6 +79,9 @@ _BLOCKED_IPV6_NETWORKS = [
 
 # Allowed Content-Types (mime type part only, lowercased)
 _ALLOWED_CONTENT_TYPES = frozenset({"application/json", "text/plain"})
+
+# Maximum outbound request body size (1 MB)
+_MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
 
 
 def _is_ip_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -259,6 +264,73 @@ class SafeFetchProxy:
         - Filters Content-Type header.
         - Returns SafeFetchResponse on success.
         """
+        return self._request("GET", url, headers=headers, allow_redirects=True)
+
+    def post(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        data: dict[str, str] | str | bytes | None = None,
+        json: Any = None,
+    ) -> SafeFetchResponse:
+        """
+        Perform a safe POST request.
+
+        - Enforces HTTPS-only, host allowlist, DNS pinning, and IP blocking.
+        - Rejects redirects (never silently downgrades POST to GET).
+        - Enforces a 1 MB request-body size limit.
+        - Streams and caps response bytes at max_response_bytes.
+        - Filters Content-Type header.
+        """
+        return self._request(
+            "POST",
+            url,
+            headers=headers,
+            data=data,
+            json=json,
+            allow_redirects=False,
+        )
+
+    def _validate_request_body_size(self, data: Any, json_payload: Any) -> None:
+        """Enforce request body size limit without logging body contents."""
+        if data is not None and json_payload is not None:
+            raise SafeFetchError("Cannot specify both 'data' and 'json' in POST request")
+
+        body_size = 0
+        if data is not None:
+            if isinstance(data, bytes):
+                body_size = len(data)
+            elif isinstance(data, str):
+                body_size = len(data.encode("utf-8"))
+            elif isinstance(data, dict):
+                body_size = len(urlencode(data).encode("utf-8"))
+            else:
+                raise SafeFetchError(f"Unsupported request data type: {type(data).__name__}")
+        elif json_payload is not None:
+            try:
+                body_size = len(json_module.dumps(json_payload).encode("utf-8"))
+            except (TypeError, ValueError) as exc:
+                raise SafeFetchError(f"Invalid JSON request payload: {exc}") from exc
+
+        if body_size > _MAX_REQUEST_BODY_BYTES:
+            raise SafeFetchError(
+                f"Request body exceeded size limit of {_MAX_REQUEST_BODY_BYTES} bytes"
+            )
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        data: Any = None,
+        json: Any = None,
+        allow_redirects: bool = True,
+    ) -> SafeFetchResponse:
+        """Execute a validated HTTP request with DNS pinning and response caps."""
+        self._validate_request_body_size(data, json)
+
         current_url = url
         redirect_count = 0
         req_headers = dict(headers or {})
@@ -267,49 +339,48 @@ class SafeFetchProxy:
             # 1. Validate scheme, host allowlist, DNS & IP
             _, hostname, port, (resolved_ip, _) = self._validate_url_and_host(current_url)
 
-            # 2. To prevent DNS rebinding:
-            # Connect directly to the pre-resolved IP, but preserve the original hostname
-            # for the HTTP Host header and TLS SNI / certificate validation.
-            # In httpx with mock transports or custom transports, transport takes precedence.
+            # 2. Connect directly to pre-resolved IP, preserving Host & TLS SNI
             client_kwargs: dict[str, object] = {
                 "timeout": httpx.Timeout(self.timeout_seconds),
-                "follow_redirects": False,  # Manual redirect validation
+                "follow_redirects": False,
                 "verify": True,
             }
             if self._transport is not None:
                 client_kwargs["transport"] = self._transport
 
-            # Format formatted host for IPv6 brackets if needed
             ip_for_url = f"[{resolved_ip}]" if ":" in resolved_ip else resolved_ip
             parsed_curr = urlparse(current_url)
             netloc_with_ip = f"{ip_for_url}:{port}" if port != 443 else ip_for_url
-
-            # Construct safe request URL targeting pre-resolved IP
             safe_target_url = parsed_curr._replace(netloc=netloc_with_ip).geturl()
 
-            # Ensure Host header is preserved
             active_headers = dict(req_headers)
             active_headers["Host"] = (
                 f"{hostname}:{port}" if parsed_curr.port and parsed_curr.port != 443 else hostname
             )
 
             try:
-                # The production request path and test mock path ALWAYS target the validated,
-                # pre-resolved IP address. The original hostname is supplied via the Host
-                # header and sni_hostname extension for TLS SNI and cert verification.
                 client_extensions = {"sni_hostname": hostname}
 
                 with httpx.Client(**client_kwargs) as client:
-                    request = client.build_request(
-                        "GET",
-                        safe_target_url,
-                        headers=active_headers,
-                        extensions=client_extensions,
-                    )
+                    build_kwargs: dict[str, Any] = {
+                        "headers": active_headers,
+                        "extensions": client_extensions,
+                    }
+                    if data is not None:
+                        build_kwargs["data"] = data
+                    if json is not None:
+                        build_kwargs["json"] = json
+
+                    request = client.build_request(method, safe_target_url, **build_kwargs)
                     response = client.send(request, stream=True)
 
-                    # Check for redirect status
                     if response.is_redirect:
+                        if not allow_redirects:
+                            response.close()
+                            raise SafeFetchError(
+                                f"Redirects are not permitted for {method} requests"
+                            )
+
                         redirect_count += 1
                         if redirect_count > self.max_redirects:
                             response.close()

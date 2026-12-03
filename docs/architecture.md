@@ -81,7 +81,13 @@ Each investigation runs within an isolated `InvestigationContext` instance. Four
 
 ### 2. ThreatIntelAgent
 - **Responsibility**: Evaluates external threat telemetry and reputation attributes without unrestricted web traversal.
-- **Safety**: Utilizes `SafeFetchProxy` with DNS pinning, loopback/private/link-local IP filtering (IPv4 RFC 1918 and IPv6), and strict domain allowlisting via `APPROVED_TI_HOSTS`.
+- **Safety**: Utilizes `SafeFetchProxy` (`get()` and `post()`) with DNS pinning, loopback/private/link-local IP filtering (IPv4 RFC 1918 and IPv6), and strict domain allowlisting (`safebrowsing.googleapis.com`, `urlhaus-api.abuse.ch`, `checkurl.phishtank.com` when configured).
+- **Multi-Source Provider Adapters (`agents/providers/`)**:
+  - **Google Safe Browsing v5**: `GET /v5/urls:search` (max 50 URLs/batch) → `google_safe_browsing_match` (`weight=50`).
+  - **URLhaus**: `POST /v1/url/` (form-encoded) → `urlhaus_match` (`weight=50`).
+  - **PhishTank**: `POST /checkurl/` (form-encoded, JSON) → `phishtank_match` (`weight=50`).
+  - **OpenPhish**: Local feed lookup (`OPENPHISH_FEED_PATH`, no network download) → `openphish_match` (`weight=50`).
+  - Each adapter returns a normalized `ProviderResult` (`matched`, `no_match`, `skipped`, `failed`, `unavailable`). Provider failures emit `external_ti_lookup_failed` (`weight=0`) without blocking other providers.
 - **Output**: Enriches indicators and emits signals for verified external threats or confirmed malicious infrastructure.
 
 ### 3. MitreMapperAgent
